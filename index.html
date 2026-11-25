@@ -262,6 +262,9 @@ button.thumb:disabled{cursor:default;color:var(--faint);background:var(--fill2)}
 .fields input,.fields select,.fields textarea{font:400 15px var(--ui);color:var(--ink);background:var(--fill2);border:1px solid transparent;padding:9px 11px;border-radius:10px;width:100%;box-sizing:border-box}
 .omb-q label small{display:block;color:var(--faint);font-size:12px;margin-top:-2px}
 .fields label.wide{grid-column:1/-1}
+/* OM Builder on phones and tablets: bigger tap targets, 16px inputs (no iOS zoom-in), one column */
+@media (pointer:coarse){.review .btn,.row .actions .btn{min-height:42px;padding:9px 16px;font-size:14px}.omb-t .x{width:34px;height:34px;font-size:18px}.fields input,.fields select,.fields textarea{font-size:16px}}
+@media (max-width:560px){.review{padding:14px}.fields{grid-template-columns:minmax(0,1fr)}.drop{padding:24px 14px}.omb-t,.omb-t button[data-omb-cover]{width:calc((100vw - 92px)/3)}.review .actions .btn,.row .actions .btn{flex:1 1 auto;justify-content:center}}
 .omb-ph{display:flex;gap:10px;flex-wrap:wrap}
 .omb-t{position:relative;width:112px}
 .omb-t button[data-omb-cover]{display:block;width:112px;aspect-ratio:4/3;border:2px solid transparent;border-radius:10px;background:var(--fill2) center/cover no-repeat;cursor:pointer;padding:0}
@@ -3713,9 +3716,11 @@ const OMX_CSS=`
 .omx tr.hi td{background:rgba(237,28,35,.07);font-weight:600;color:var(--navy)}
 .omx .ft{position:absolute;left:0;right:0;bottom:0;height:180px;padding:0 90px;display:flex;align-items:center;gap:40px;background:var(--navy)}
 .omx .dark .ft{background:var(--navy-deep)}
-.omx .chip{border-radius:14px;background:var(--paper);box-shadow:6px 6px 12px rgba(0,0,0,.45),-4px -4px 10px rgba(255,255,255,.05);padding:18px 26px;color:var(--navy);text-align:center}
-.omx .chip b{display:block;font:700 30px/1 'Cormorant Garamond',Georgia,serif;letter-spacing:.04em}
-.omx .chip i{display:block;font-style:normal;font-size:12px;font-weight:600;letter-spacing:.32em;margin-top:6px;color:var(--red)}
+.omx .chip{flex:none;border-radius:16px;background:#FBFAF6;box-shadow:6px 6px 12px rgba(0,0,0,.45),-4px -4px 10px rgba(255,255,255,.05);padding:12px 22px;display:flex;align-items:center;justify-content:center}
+.omx .chip img{display:block;height:112px;width:auto}
+.omx .agent{display:flex;gap:44px;align-items:center}
+.omx .agent .hs{flex:none;width:300px;height:400px;border-radius:22px;background:#fff center/cover no-repeat;box-shadow:var(--shs);border:6px solid #fff}
+.omx .agent .lg{display:block;height:96px;width:auto;margin-top:26px}
 .omx .fc{flex:1;color:rgba(255,255,255,.82);font-size:18px;line-height:1.6}
 .omx .fc .b{color:rgba(255,255,255,.55);font-size:16px;letter-spacing:.04em}
 .omx .pg{border-radius:999px;background:var(--navy);box-shadow:var(--shd);color:#fff;font-size:18px;font-weight:500;letter-spacing:.12em;padding:10px 22px}
@@ -3736,6 +3741,54 @@ const OMX_CSS=`
 .omx .agent .l{font-size:22px;font-weight:400;line-height:1.75;color:var(--ink)}
 .omx .disc{font-size:21px;font-weight:300;line-height:1.5;color:var(--ink);column-count:2;column-gap:64px}
 .omx .disc p{margin-bottom:14px}`;
+/* House branding used on every OM page: the Synergy logo (footer, every page) and Giovanni's headshot (contact page). */
+const OM_LOGO="/app/om/synergy-logo.png?v=1", OM_HEADSHOT="/app/om/giovanni.jpg?v=1";
+/* ---- phone & tablet edition: portrait 1080 x 1620 pages (2:3), big type, one column, printed to 11.25 x 16.875 in ----
+   Same facts as the deck, laid out so it reads on a phone without zooming: body text is ~3x larger relative to the page. */
+const OMM_CSS=`
+.omx.m .sl{width:1080px;height:1620px}
+.omx.m .hd{top:56px;left:72px;right:72px}
+.omx.m .hd .tg{font-size:19px} .omx.m .hd .tg span{font-size:17px}
+.omx.m .ttl{top:132px;left:72px;right:72px}
+.omx.m .eb{font-size:20px;padding:5px 18px}
+.omx.m h1{font-size:62px;margin-top:14px}
+.omx.m .rule{margin-top:16px;width:110px;height:4px}
+.omx.m .bd{top:330px;left:72px;right:72px;bottom:226px;flex-direction:column;gap:30px}
+.omx.m .col{gap:26px}
+.omx.m .tx{font-size:34px;line-height:1.42}
+.omx.m .sm{font-size:24px}
+.omx.m .kv{padding:0 30px}
+.omx.m .kr{padding:17px 0;gap:20px}
+.omx.m .kk{font-size:23px;white-space:normal;max-width:45%}
+.omx.m .kvv{font-size:30px}
+.omx.m .st{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+.omx.m .s{padding:28px 16px 24px}
+.omx.m .sn{font-size:62px}
+.omx.m .sll{font-size:21px}
+.omx.m .hl{grid-template-columns:1fr;gap:34px}
+.omx.m .hn{font-size:44px} .omx.m .ht{font-size:36px} .omx.m .hb{font-size:30px;line-height:1.4}
+.omx.m table{font-size:28px} .omx.m th{font-size:21px;padding:16px 20px} .omx.m td{padding:15px 20px}
+.omx.m .card{border-radius:22px;background:#F7F5EF;border:1px solid rgba(27,20,100,.10);box-shadow:var(--sh);padding:22px 30px}
+.omx.m .card h4{font:700 40px/1.1 'Cormorant Garamond',Georgia,serif;color:var(--navy);margin-bottom:10px}
+.omx.m .card .g{display:grid;grid-template-columns:1fr 1fr;gap:8px 26px}
+.omx.m .card .g div{font-size:26px;color:var(--ink)} .omx.m .card .g b{display:block;font-size:18px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--gray)}
+.omx.m .ft{height:190px;padding:0 48px;gap:26px}
+.omx.m .chip{padding:10px 16px} .omx.m .chip img{height:118px}
+.omx.m .fc{font-size:21px;line-height:1.5} .omx.m .fc .b{font-size:19px}
+.omx.m .pg{font-size:20px;padding:10px 18px}
+.omx.m .cv{bottom:auto;height:1000px}
+.omx.m .cvg{bottom:auto;height:1000px;background:linear-gradient(180deg,rgba(18,13,69,.45) 0%,rgba(18,13,69,.25) 45%,rgba(27,20,100,1) 100%)}
+.omx.m .cvt{left:64px;right:64px;top:600px}
+.omx.m .cvt h2{font-size:96px;margin-top:22px}
+.omx.m .cvt p{font-size:28px;margin-top:18px}
+.omx.m .cvs{left:64px;right:64px;bottom:236px;display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.omx.m .cvs b{font-size:46px} .omx.m .cvs span{font-size:19px}
+.omx.m .gal{gap:20px}
+.omx.m .agent{flex-direction:column;align-items:center;text-align:center;gap:24px;padding:36px 40px}
+.omx.m .agent .hs{width:330px;height:440px}
+.omx.m .agent h3{font-size:64px} .omx.m .agent .r{font-size:23px;margin:12px 0 18px} .omx.m .agent .l{font-size:32px;line-height:1.55}
+.omx.m .agent .lg{height:110px;margin:22px auto 0}
+.omx.m .disc{column-count:1;font-size:30px;line-height:1.5}`;
 const oe=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const cssUrl=u=>`url('${String(u||"").replace(/['\\\n\r]/g,"")}')`;
 const tCase=t=>String(t).replace(/\b([a-z])([a-z]*)/g,(m,a,b,i)=>(i>0&&/^(a|an|and|at|by|for|in|of|on|or|the|to|with)$/.test(a+b))?m:a.toUpperCase()+b);
@@ -3744,7 +3797,7 @@ function ombSlides(d,photos){
   const P=photos.map(p=>p.url); const ph=i=>P.length?P[i%P.length]:"";
   const slides=[]; let n=0;
   const hd=(name)=>`<div class="hd"><div class="mk">S</div><div class="tg">Section ${String(n).padStart(2,"0")} · ${oe(name)}<span>${oe(addrLine)}</span></div></div>`;
-  const ft=()=>`<div class="ft"><div class="chip"><b>SYNERGY</b><i>REALTY ADVISORS</i></div><div class="fc"><div>1839 SW 27th Avenue, Miami, Florida 33145</div><div class="b">786.202.3303 &nbsp;·&nbsp; gvasquez@synergyrealtymiami.com &nbsp;·&nbsp; synergyrealtymiami.com</div></div><div class="pg">${String(n).padStart(2,"0")} / @@</div></div>`;
+  const ft=()=>`<div class="ft"><div class="chip"><img src="${OM_LOGO}" alt="Synergy Realty Advisors"></div><div class="fc"><div>1839 SW 27th Avenue, Miami, Florida 33145</div><div class="b">786.202.3303 &nbsp;·&nbsp; gvasquez@synergyrealtymiami.com &nbsp;·&nbsp; synergyrealtymiami.com</div></div><div class="pg">${String(n).padStart(2,"0")} / @@</div></div>`;
   const ttl=(eb,h)=>`<div class="ttl"><span class="eb">${oe(eb)}</span><h1>${oe(h)}</h1><div class="rule"></div></div>`;
   const kv=rows=>`<div class="kv">${rows.filter(r=>r[1]).map(([k,v])=>`<div class="kr"><div class="kk">${oe(k)}</div><div class="kvv">${oe(v)}</div></div>`).join("")}</div>`;
   const stats=items=>{const it=items.filter(x=>x[0]).slice(0,4);return it.length?`<div class="st">${it.map(([v,l])=>`<div class="s"><div class="sn" data-fit="1">${oe(v)}</div><div class="sll">${oe(l)}</div></div>`).join("")}</div>`:""};
@@ -3776,9 +3829,64 @@ function ombSlides(d,photos){
   const terms=[["Asking price",d.price],["Price per SF",d.psf],["Cap rate",d.cap],["NOI",d.noi],...d.terms].filter(r=>r[1]);
   add("Pricing and Terms",`${ttl("Pricing and Terms","The Offering")}<div class="bd" style="flex-direction:column;gap:40px">${stats([[d.price||"Call for pricing","Asking price"],[d.cap,"Cap rate"],[d.psf.replace(" / SF",""),"Per SF"],[d.noi,"NOI"]])}<div style="display:flex;gap:56px;flex:1;min-height:0"><div class="col" style="flex:1">${kv(terms.slice(0,7))}</div><div class="col" style="flex:1"><div class="tx" data-fit="1">Offers should be submitted in writing to Synergy Realty Advisors. Ownership reserves the right to accept or reject any offer at its sole discretion. Please do not contact tenants or on-site management; all tours are by appointment through the advisor below.</div></div></div></div>`);
   /* 10 advisor */
-  add("Advisory Team",`${ttl("Advisory Team","Exclusively Presented By")}<div class="bd"><div class="col" style="flex:1"><div class="agent"><h3>Giovanni Vasquez</h3><div class="r">President &amp; Managing Partner</div><div class="l">Synergy Realty Advisors<br>gvasquez@synergyrealtymiami.com<br>786.202.3303<br>1839 SW 27th Ave, Miami FL 33145</div></div></div><div class="col" style="flex:1"><div class="ph" style="flex:1;background-image:${ph(4)?cssUrl(ph(4)):"none"}"></div></div></div>`);
+  add("Advisory Team",`${ttl("Advisory Team","Exclusively Presented By")}<div class="bd"><div class="col" style="flex:1.35;justify-content:center"><div class="agent"><div class="hs" style="background-image:${cssUrl(OM_HEADSHOT)}"></div><div><h3>Giovanni Vasquez</h3><div class="r">President &amp; Managing Partner</div><div class="l">Synergy Realty Advisors<br>gvasquez@synergyrealtymiami.com<br>786.202.3303<br>1839 SW 27th Ave, Miami FL 33145</div><img class="lg" src="${OM_LOGO}" alt="Synergy Realty Advisors"></div></div></div><div class="col" style="flex:.8"><div class="ph" style="flex:1;background-image:${ph(4)?cssUrl(ph(4)):"none"}"></div></div></div>`);
   /* 11 disclaimer */
   add("Disclaimer",`${ttl("Confidentiality and Disclaimer","Important Information")}<div class="bd"><div class="disc" data-fit="1"><p>This Offering Memorandum has been prepared by Synergy Realty Advisors solely to help prospective purchasers decide whether they wish to proceed with an in-depth investigation of the property. It does not purport to be all-inclusive or to contain all of the information a prospective purchaser may need or desire.</p><p>All information, including square footage, income, expenses, rent roll, zoning and demographics, was obtained from sources believed reliable, including the owner, public records and third parties, but has not been independently verified. Synergy Realty Advisors makes no guarantee, warranty or representation, express or implied, as to its accuracy or completeness. Any projections, opinions, assumptions or estimates are for example only and do not represent the current or future performance of the property.</p><p>Prospective purchasers should conduct their own investigation of the property, including its physical condition, environmental matters, title, zoning, leases and financial performance, and rely on their own legal, tax and financial advisors. The owner reserves the right to withdraw the property, change the price or terms, or reject any offer at any time without notice.</p><p>By accepting this Offering Memorandum you agree to keep it and its contents confidential, not to copy or share it without written consent, and not to contact the owner, tenants or on-site staff directly. Please direct all inquiries to Giovanni Vasquez at Synergy Realty Advisors, 786.202.3303, gvasquez@synergyrealtymiami.com.</p></div></div>`);
+  return slides.map(s=>s.replace(/@@/g,String(slides.length).padStart(2,"0")));
+}
+/* Phone & tablet edition: same facts as ombSlides, portrait pages, one column, dense parts split over more pages. */
+function ombSlidesM(d,photos){
+  const addrLine=[d.address,d.city].filter(Boolean).join(" · ").toUpperCase();
+  const P=photos.map(p=>p.url); const ph=i=>P.length?P[i%P.length]:"";
+  const slides=[]; let n=0;
+  const hd=(name)=>`<div class="hd"><div class="mk">S</div><div class="tg">${String(n).padStart(2,"0")} · ${oe(name)}<span>${oe(addrLine)}</span></div></div>`;
+  const ft=()=>`<div class="ft"><div class="chip"><img src="${OM_LOGO}" alt="Synergy Realty Advisors"></div><div class="fc"><div>Giovanni Vasquez · 786.202.3303</div><div class="b">gvasquez@synergyrealtymiami.com</div></div><div class="pg">${String(n).padStart(2,"0")} / @@</div></div>`;
+  const ttl=(eb,h)=>`<div class="ttl"><span class="eb">${oe(eb)}</span><h1>${oe(h)}</h1><div class="rule"></div></div>`;
+  const kv=rows=>`<div class="kv">${rows.filter(r=>r[1]).map(([k,v])=>`<div class="kr"><div class="kk">${oe(k)}</div><div class="kvv">${oe(v)}</div></div>`).join("")}</div>`;
+  const stats=items=>{const it=items.filter(x=>x[0]).slice(0,4);return it.length?`<div class="st">${it.map(([v,l])=>`<div class="s"><div class="sn" data-fit="1">${oe(v)}</div><div class="sll">${oe(l)}</div></div>`).join("")}</div>`:""};
+  const photo=(i,h)=>ph(i)?`<div class="ph" style="flex:none;height:${h}px;background-image:${cssUrl(ph(i))}"></div>`:"";
+  const add=(name,body,cls)=>{n++;slides.push(`<section class="sl ${cls||""}">${name?hd(name):""}${body}${ft()}</section>`)};
+  const chunk=(a,k)=>{const o=[];for(let i=0;i<a.length;i+=k)o.push(a.slice(i,i+k));return o};
+  const cont=(i,tot)=>tot>1?` (${i+1} of ${tot})`:"";
+  const facts=[["Asking price",d.price],["Cap rate",d.cap],["NOI",d.noi],["Building",d.buildingSf],["Land",d.land],["Year built",d.yearBuilt],["Occupancy",d.occupancy],["Units",d.units]].filter(x=>x[1]);
+  /* cover */
+  n++; slides.push(`<section class="sl dark"><div class="cv" style="background-image:${ph(0)?cssUrl(ph(0)):"none"}"></div><div class="cvg"></div>
+    <div class="cvt"><span class="eb">Offering Memorandum</span><h2 data-fit="1">${oe(d.name||d.address)}</h2><p>${oe([d.address&&d.name&&d.name!==d.address?d.address:"",d.city].filter(Boolean).join(" · "))}</p></div>
+    ${facts.length?`<div class="cvs">${facts.slice(0,6).map(([l,v])=>`<div><b data-fit="1">${oe(v.replace(/\s*\(.*\)$/,""))}</b><span>${oe(l)}</span></div>`).join("")}</div>`:""}${ft()}</section>`);
+  /* executive summary, then the key numbers on their own page */
+  add("Executive Summary",`${ttl("Executive Summary",d.type?tCase(d.type):"The Offering")}<div class="bd">${photo(1,420)}<div class="col" style="flex:1"><div class="tx" data-fit="1">${oe(d.summary)}</div></div></div>`);
+  add("At a Glance",`${ttl("At a Glance","The Numbers")}<div class="bd">${stats([[d.price,"Asking price"],[d.cap,"Cap rate"],[d.psf&&d.psf.replace(" / SF",""),"Per SF"],[d.noi,"NOI"]])}<div class="col" style="flex:1">${kv([["Tenancy",d.tenancy],["Occupancy",d.occupancy],["Building",d.buildingSf],["Land",d.land],["Year built",d.yearBuilt]])}</div></div>`);
+  /* highlights, three to a page */
+  const hls=chunk(d.highlights,3);
+  hls.forEach((g,pi)=>add("Investment Highlights",`${ttl("Investment Highlights","Why This Property"+cont(pi,hls.length))}<div class="bd"><div class="hl" data-fit="1">${g.map((h,i)=>`<div><div class="hn">${String(pi*3+i+1).padStart(2,"0")}</div><div class="ht">${oe(h.t)}</div><div class="hb">${oe(h.b)}</div></div>`).join("")}</div></div>`));
+  /* property overview */
+  const prop=[["Address",d.address],["City",d.city],["County",d.county],["Folio",d.folio],["Property type",d.type],["Building size",d.buildingSf],["Land",d.land],["Year built",d.yearBuilt],["Stories",d.stories],["Units",d.units],["Zoning",d.zoning],["Parking",d.parking],["Construction",d.construction]].filter(r=>r[1]).slice(0,12);
+  add("Property Overview",`${ttl("Property Overview","The Property")}<div class="bd">${prop.length<=7?photo(2,380):""}<div class="col" style="flex:1"><div data-fit="1">${kv(prop)}</div></div></div>`);
+  /* rent roll as cards, three to a page */
+  if(d.rentRoll.length){
+    const f=[["sf","SF"],["leaseEnd","Lease end"],["annualRent","Annual rent"],["rentPsf","Rent / SF"],["type","Type"],["options","Options"]];
+    const rr=chunk(d.rentRoll,3);
+    rr.forEach((g,pi)=>add("Tenant Summary",`${ttl("Tenant Summary","Rent Roll"+cont(pi,rr.length))}<div class="bd"><div class="col" data-fit="1" style="flex:1">${g.map(r=>`<div class="card"><h4>${oe(r.tenant)}</h4><div class="g">${f.filter(([k])=>r[k]).map(([k,l])=>`<div><b>${l}</b>${oe(r[k])}</div>`).join("")}</div></div>`).join("")}</div></div>`));
+  }
+  /* financials */
+  if(d.financials.length) add("Financials",`${ttl("Financials","Operating Summary")}<div class="bd">${stats([[d.noi,"NOI"],[d.cap,"Cap rate"]])}<div class="col" style="flex:1"><div data-fit="1" style="overflow:hidden;flex:1"><table><thead><tr><th>Line item</th><th style="text-align:right">Annual</th></tr></thead><tbody>${d.financials.map(([k,v])=>`<tr class="${/noi|net operating/i.test(k)?"hi":""}"><td>${oe(k)}</td><td style="text-align:right">${oe(v)}</td></tr>`).join("")}</tbody></table></div>${d.financialsNote?`<div class="sm">${oe(d.financialsNote)}</div>`:""}</div></div>`);
+  /* location, then demographics on their own page */
+  if(d.location||d.locationFacts.length) add("Location",`${ttl("Location and Trade Area",d.city||"The Location")}<div class="bd">${d.locationFacts.length>3?"":photo(3,360)}<div class="col" style="flex:1"><div class="tx" data-fit="1">${oe(d.location)}</div>${d.locationFacts.length?kv(d.locationFacts):""}</div></div>`);
+  if(d.demographics.length) add("Demographics",`${ttl("Demographics","Who Lives Nearby")}<div class="bd"><div class="col" style="flex:1">${kv(d.demographics)}${d.demoSource?`<div class="sm">Source: ${oe(d.demoSource)}</div>`:""}</div>${photo(3,420)}</div>`);
+  /* gallery: two columns */
+  if(P.length>=3){const g=P.slice(0,6), r=Math.ceil(g.length/2);
+    add("Gallery",`${ttl("Site and Context","Property Photos")}<div class="bd"><div class="gal" style="grid-template-columns:1fr 1fr;grid-template-rows:repeat(${r},1fr)">${g.map(u=>`<div class="ph" style="background-image:${cssUrl(u)}"></div>`).join("")}</div></div>`);}
+  /* pricing */
+  const terms=[["Asking price",d.price],["Price per SF",d.psf],["Cap rate",d.cap],["NOI",d.noi],...d.terms].filter(r=>r[1]);
+  add("Pricing and Terms",`${ttl("Pricing and Terms","The Offering")}<div class="bd">${stats([[d.price||"Call for pricing","Asking price"],[d.cap,"Cap rate"]])}<div class="col" style="flex:1">${kv(terms.slice(0,7))}<div class="sm" data-fit="1">Offers in writing to Synergy Realty Advisors. Ownership may accept or reject any offer. Please do not contact tenants or on-site management; tours by appointment only.</div></div></div>`);
+  /* contact */
+  add("Advisory Team",`${ttl("Advisory Team","Exclusively Presented By")}<div class="bd"><div class="agent"><div class="hs" style="background-image:${cssUrl(OM_HEADSHOT)}"></div><div><h3>Giovanni Vasquez</h3><div class="r">President &amp; Managing Partner</div><div class="l">Synergy Realty Advisors<br>gvasquez@synergyrealtymiami.com<br>786.202.3303<br>1839 SW 27th Ave, Miami FL 33145</div><img class="lg" src="${OM_LOGO}" alt="Synergy Realty Advisors"></div></div></div>`);
+  /* disclaimer over two pages so the type stays readable */
+  const disc=[`This Offering Memorandum has been prepared by Synergy Realty Advisors solely to help prospective purchasers decide whether they wish to proceed with an in-depth investigation of the property. It does not purport to be all-inclusive or to contain all of the information a prospective purchaser may need or desire.`,
+    `All information, including square footage, income, expenses, rent roll, zoning and demographics, was obtained from sources believed reliable, including the owner, public records and third parties, but has not been independently verified. Synergy Realty Advisors makes no guarantee, warranty or representation, express or implied, as to its accuracy or completeness. Any projections, opinions, assumptions or estimates are for example only and do not represent the current or future performance of the property.`,
+    `Prospective purchasers should conduct their own investigation of the property, including its physical condition, environmental matters, title, zoning, leases and financial performance, and rely on their own legal, tax and financial advisors. The owner reserves the right to withdraw the property, change the price or terms, or reject any offer at any time without notice.`,
+    `By accepting this Offering Memorandum you agree to keep it and its contents confidential, not to copy or share it without written consent, and not to contact the owner, tenants or on-site staff directly. Please direct all inquiries to Giovanni Vasquez at Synergy Realty Advisors, 786.202.3303, gvasquez@synergyrealtymiami.com.`];
+  [disc.slice(0,2),disc.slice(2)].forEach((g,pi)=>add("Disclaimer",`${ttl("Confidentiality and Disclaimer","Important Information"+cont(pi,2))}<div class="bd"><div class="disc" data-fit="1">${g.map(p=>`<p>${p}</p>`).join("")}</div></div>`));
   return slides.map(s=>s.replace(/@@/g,String(slides.length).padStart(2,"0")));
 }
 /* Shrink only the block that runs long, a little at a time, so nothing crosses into the footer. */
@@ -3799,22 +3907,24 @@ function ombFit(sl){
     }
   }
 }
-async function ombPdf(d,photos,progress){
+/* mobile=true makes the phone & tablet edition (portrait 1080 x 1620); otherwise the 1920 x 1080 deck. */
+async function ombPdf(d,photos,progress,mobile){
   const [h2c,JsPDF]=await Promise.all([loadH2c(),loadJsPdf()]); await omFonts();
-  if(!document.getElementById("omx-css")){const st=document.createElement("style");st.id="omx-css";st.textContent=OMX_CSS;document.head.appendChild(st)}
+  if(!document.getElementById("omx-css")){const st=document.createElement("style");st.id="omx-css";st.textContent=OMX_CSS+OMM_CSS;document.head.appendChild(st)}
+  const W=mobile?1080:1920, H=mobile?1620:1080, pw=W*.75, phh=H*.75, orient=mobile?"portrait":"landscape";
   const host=document.createElement("div"); host.style.cssText="position:fixed;left:0;top:0;width:0;height:0;overflow:hidden;z-index:-1;pointer-events:none";
-  const wrap=document.createElement("div"); wrap.className="omx"; host.appendChild(wrap); document.body.appendChild(host);
+  const wrap=document.createElement("div"); wrap.className=mobile?"omx m":"omx"; wrap.style.width=W+"px"; host.appendChild(wrap); document.body.appendChild(host);
   try{
-    /* load every photo first so nothing renders blank */
-    await Promise.all(photos.map(p=>new Promise(r=>{const i=new Image();i.onload=i.onerror=r;i.src=p.url})));
-    const slides=ombSlides(d,photos);
-    const pdf=new JsPDF({orientation:"landscape",unit:"pt",format:[1440,810],compress:true});
+    /* load every photo, the logo and the headshot first so nothing renders blank */
+    await Promise.all([...photos.map(p=>p.url),OM_LOGO,OM_HEADSHOT].map(u=>new Promise(r=>{const i=new Image();i.onload=i.onerror=r;i.src=u})));
+    const slides=mobile?ombSlidesM(d,photos):ombSlides(d,photos);
+    const pdf=new JsPDF({orientation:orient,unit:"pt",format:[pw,phh],compress:true});
     for(let i=0;i<slides.length;i++){
-      progress&&progress(`Designing page ${i+1} of ${slides.length}…`);
+      progress&&progress(`${mobile?"Phone & tablet edition: designing":"Designing"} page ${i+1} of ${slides.length}…`);
       wrap.innerHTML=slides[i]; const sl=wrap.firstElementChild; ombFit(sl);
-      const c=await h2c(sl,{scale:1.25,useCORS:true,backgroundColor:null,logging:false,width:1920,height:1080,windowWidth:1920,windowHeight:1080,scrollX:0,scrollY:0});
-      if(i) pdf.addPage([1440,810],"landscape");
-      pdf.addImage(c.toDataURL("image/jpeg",0.86),"JPEG",0,0,1440,810,undefined,"FAST");
+      const c=await h2c(sl,{scale:1.25,useCORS:true,backgroundColor:null,logging:false,width:W,height:H,windowWidth:W,windowHeight:H,scrollX:0,scrollY:0});
+      if(i) pdf.addPage([pw,phh],orient);
+      pdf.addImage(c.toDataURL("image/jpeg",0.86),"JPEG",0,0,pw,phh,undefined,"FAST");
     }
     pdf.setProperties({title:(d.name||d.address)+" - Offering Memorandum",author:"Synergy Realty Advisors",creator:"Synergy Deal Desk"});
     return pdf.output("blob");
@@ -3832,13 +3942,13 @@ function dealFolderName(address,city){
   const b=num&&(S.bov||[]).find(x=>x.driveFolderName&&String(x.address||"").startsWith(num+" ")&&(!word||String(x.address).toLowerCase().includes(word)));
   return b?b.driveFolderName:(a?a+" - Direct to seller":"Untitled property");
 }
-const ombFile=d=>(String(d.name||d.address||"Property").replace(/[\\/:*?"<>|]+/g," ").replace(/\s+/g," ").trim().slice(0,90))+" - Offering Memorandum.pdf";
+const ombFile=(d,mobile)=>(String(d.name||d.address||"Property").replace(/[\\/:*?"<>|]+/g," ").replace(/\s+/g," ").trim().slice(0,90))+" - Offering Memorandum"+(mobile?" (Phone & Tablet)":"")+".pdf";
 function ombRow(b){
   const [lab,cls]=ombStuck(b)?["Didn't finish","passed"]:OMB_ST[b.status]||[b.status,"new"]; const d=b.data||{};
   return `<article class="row s-${cls}"><h3>${esc(d.name||d.address||(b.files||[]).map(f=>f.name).join(", ")||"New OM")}</h3><span class="pill p-${cls}">${esc(lab)}</span>
     <div class="meta">${d.address&&d.name!==d.address?`<span>${esc(d.address)}</span>`:""}${d.price?`<span><b>${esc(d.price)}</b></span>`:""}<span>${(b.files||[]).length} file${(b.files||[]).length===1?"":"s"}</span>${b.created?`<span>${esc(new Date(b.created).toLocaleDateString("en-US",{month:"short",day:"numeric"}))}</span>`:""}</div>
     ${b.note?`<p>${esc(b.note)}</p>`:""}
-    <div class="actions">${b.status==="questions"||(b.status==="building"&&ombStuck(b))?`<button class="btn primary" data-omb-open="${esc(b.id)}">Answer and build</button>`:""}${ombStuck(b)&&b.status!=="building"&&(b.files||[]).some(f=>f.url)?`<button class="btn primary" data-omb-retry="${esc(b.id)}">Try again</button>`:""}${b.omUrl&&downloads?`<button class="btn${b.status==="ready"?"":" primary"}" data-dl="${esc(b.omUrl)}" data-name="${esc(b.omFile||"OM.pdf")}">Download OM</button>`:""}${b.omUrl?`<a class="btn" href="${esc(b.omUrl)}" target="_blank" rel="noopener">View OM</a>`:""}${b.status==="ready"?`<button class="btn primary" data-omb-open="${esc(b.id)}">Add to the wheel</button>`:""}${["ready","added","failed"].includes(b.status)&&b.data?`<button class="btn" data-omb-edit="${esc(b.id)}">Edit and rebuild</button>`:""}${b.status!=="added"?`<button class="btn danger" data-omb-del="${esc(b.id)}">Remove</button>`:""}</div></article>`;
+    <div class="actions">${b.status==="questions"||(b.status==="building"&&ombStuck(b))?`<button class="btn primary" data-omb-open="${esc(b.id)}">Answer and build</button>`:""}${ombStuck(b)&&b.status!=="building"&&(b.files||[]).some(f=>f.url)?`<button class="btn primary" data-omb-retry="${esc(b.id)}">Try again</button>`:""}${b.omUrl&&downloads?`<button class="btn${b.status==="ready"?"":" primary"}" data-dl="${esc(b.omUrl)}" data-name="${esc(b.omFile||"OM.pdf")}">Download OM</button>`:""}${b.omUrl?`<a class="btn" href="${esc(b.omUrl)}" target="_blank" rel="noopener">View OM</a>`:""}${b.omMobileUrl?`${downloads?`<button class="btn" data-dl="${esc(b.omMobileUrl)}" data-name="${esc(b.omMobileFile||"OM (Phone & Tablet).pdf")}">Download phone &amp; tablet OM</button>`:""}<a class="btn" href="${esc(b.omMobileUrl)}" target="_blank" rel="noopener">View phone &amp; tablet OM</a>`:b.omUrl&&b.data&&["ready","added"].includes(b.status)?`<span class="ask-note">Edit and rebuild to also get the phone &amp; tablet edition.</span>`:""}${b.status==="ready"?`<button class="btn primary" data-omb-open="${esc(b.id)}">Add to the wheel</button>`:""}${["ready","added","failed"].includes(b.status)&&b.data?`<button class="btn" data-omb-edit="${esc(b.id)}">Edit and rebuild</button>`:""}${b.status!=="added"?`<button class="btn danger" data-omb-del="${esc(b.id)}">Remove</button>`:""}</div></article>`;
 }
 function ombPhotoPick(b){
   const ph=b.photos||[]; if(!ph.length) return `<p class="ask-note">No photos came with these files. Drop photos with the files next time, or add them on the Inventory card later. The OM will use plain panels where photos go.</p>`;
@@ -3983,17 +4093,23 @@ async function ombBuild(id){
     if(qa.length||extra2){ombSet("Claude is folding your answers in…"); const j=await ombMerge(d,qa,extra2,imgs); const c=ombClean(j); if(c.d.address||c.d.name) d=c.d;}
     const full=ombDerive(d);
     const blob=await ombPdf(full,b.photos||[],t=>ombSet(t));
+    /* second edition for phones and tablets: portrait pages, big type */
+    let mBlob=null; try{mBlob=await ombPdf(full,b.photos||[],t=>ombSet(t),true)}catch(_){}
     ombSet("Saving the OM…");
-    const name=ombFile(full);
+    const name=ombFile(full), mName=ombFile(full,true);
     const up=await assets.upload(new File([blob],name,{type:"application/pdf"}));
+    let mUp=null; if(mBlob){try{mUp=await assets.upload(new File([mBlob],mName,{type:"application/pdf"}))}catch(_){}}
     if(b.omAssetId&&b.omAssetId!==up.id){try{await assets.delete(b.omAssetId)}catch(_){}}
-    await db.doc("ombuild/"+id).update({status:b.wasAdded?"added":"ready",data:d,omUrl:up.url,omAssetId:up.id,omFile:name,builtAt:new Date().toISOString(),note:""});
-    /* Also file a copy in the property's Seller Direct folder in Google Drive (runs in the background). */
+    if(b.omMobileAssetId&&(!mUp||b.omMobileAssetId!==mUp.id)){try{await assets.delete(b.omMobileAssetId)}catch(_){}}
+    await db.doc("ombuild/"+id).update({status:b.wasAdded?"added":"ready",data:d,omUrl:up.url,omAssetId:up.id,omFile:name,omMobileUrl:mUp?mUp.url:"",omMobileAssetId:mUp?mUp.id:"",omMobileFile:mUp?mName:"",builtAt:new Date().toISOString(),note:""});
+    /* Also file both editions in the property's Seller Direct folder in Google Drive (runs in the background). */
     if(mcp){const folderName=dealFolderName(full.address||d.address,full.city||d.city);
-      mcp.callTool("Deal Desk","save_to_drive",{assetId:up.id,fileName:name,folderName,deal:"seller"}).then(r=>{
+      const save=(aid,fn,keys)=>mcp.callTool("Deal Desk","save_to_drive",{assetId:aid,fileName:fn,folderName,deal:"seller"}).then(r=>{
         let p=r&&(r.payload||r.structuredContent); if(!p){try{p=JSON.parse((r.content||[]).find(c=>c.type==="text").text)}catch(_){p={}}}
-        if(p&&p.webViewLink) return db.doc("ombuild/"+id).update({driveUrl:p.webViewLink,driveFolderUrl:p.folderUrl||"",driveFolderName:p.folderName||folderName});
-      }).catch(()=>{});}
+        if(p&&p.webViewLink) return db.doc("ombuild/"+id).update(keys(p));
+      }).catch(()=>{});
+      save(up.id,name,p=>({driveUrl:p.webViewLink,driveFolderUrl:p.folderUrl||"",driveFolderName:p.folderName||folderName}))
+        .then(()=>mUp&&save(mUp.id,mName,p=>({driveMobileUrl:p.webViewLink})));}
     ombSet(""); OMB.open=b.wasAdded?null:id; render();
     toast("OM built. Download it or add it to the wheel.");
     if(b.wasAdded&&b.listingId){try{await db.doc("listings/"+b.listingId).update({omUrl:up.url,omFile:name})}catch(_){}}
@@ -4033,7 +4149,7 @@ $("list").addEventListener("click",async e=>{
   const op=e.target.closest("[data-omb-open]"); if(op){OMB.open=op.dataset.ombOpen;render();return}
   const ed=e.target.closest("[data-omb-edit]"); if(ed&&db){const b=S.ombuild.find(x=>x.id===ed.dataset.ombEdit); if(b){try{await db.doc("ombuild/"+b.id).update({status:"questions",wasAdded:b.status==="added"||!!b.wasAdded})}catch(_){} OMB.open=b.id; render()} return}
   const del=e.target.closest("[data-omb-del]"); if(del&&db){if(del.dataset.arm!=="1"){del.dataset.arm="1";del.textContent="Tap again to remove";setTimeout(()=>{if(del.isConnected){del.dataset.arm="";del.textContent="Remove"}},4000);return}
-    const b=S.ombuild.find(x=>x.id===del.dataset.ombDel); try{await db.doc("ombuild/"+del.dataset.ombDel).delete();if(b&&b.omAssetId)assets.delete(b.omAssetId).catch(()=>{});toast("Removed")}catch(_){toast("Couldn't remove")} return}
+    const b=S.ombuild.find(x=>x.id===del.dataset.ombDel); try{await db.doc("ombuild/"+del.dataset.ombDel).delete();if(b&&b.omAssetId)assets.delete(b.omAssetId).catch(()=>{});if(b&&b.omMobileAssetId)assets.delete(b.omMobileAssetId).catch(()=>{});toast("Removed")}catch(_){toast("Couldn't remove")} return}
   const b=S.ombuild.find(x=>x.id===OMB.open);
   if(e.target.closest("#omb-close")){if(b&&b.status==="questions"){const f=ombReadForm(b);try{await db.doc("ombuild/"+b.id).update(f)}catch(_){}} OMB.open=null;render();return}
   if(e.target.closest("#omb-build")&&b){ombBuild(b.id);return}
