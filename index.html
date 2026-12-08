@@ -3951,7 +3951,7 @@ function ombRow(b){
     <div class="actions">${b.status==="questions"||(b.status==="building"&&ombStuck(b))?`<button class="btn primary" data-omb-open="${esc(b.id)}">Answer and build</button>`:""}${ombStuck(b)&&b.status!=="building"&&(b.files||[]).some(f=>f.url)?`<button class="btn primary" data-omb-retry="${esc(b.id)}">Try again</button>`:""}${b.omUrl&&downloads?`<button class="btn${b.status==="ready"?"":" primary"}" data-dl="${esc(b.omUrl)}" data-name="${esc(b.omFile||"OM.pdf")}">Download OM</button>`:""}${b.omUrl?`<a class="btn" href="${esc(b.omUrl)}" target="_blank" rel="noopener">View OM</a>`:""}${b.omMobileUrl?`${downloads?`<button class="btn" data-dl="${esc(b.omMobileUrl)}" data-name="${esc(b.omMobileFile||"OM (Phone & Tablet).pdf")}">Download phone &amp; tablet OM</button>`:""}<a class="btn" href="${esc(b.omMobileUrl)}" target="_blank" rel="noopener">View phone &amp; tablet OM</a>`:b.omUrl&&b.data&&["ready","added"].includes(b.status)?`<span class="ask-note">Edit and rebuild to also get the phone &amp; tablet edition.</span>`:""}${b.status==="ready"?`<button class="btn primary" data-omb-open="${esc(b.id)}">Add to the wheel</button>`:""}${["ready","added","failed"].includes(b.status)&&b.data?`<button class="btn" data-omb-edit="${esc(b.id)}">Edit and rebuild</button>`:""}${b.status!=="added"?`<button class="btn danger" data-omb-del="${esc(b.id)}">Remove</button>`:""}</div></article>`;
 }
 function ombPhotoPick(b){
-  const ph=b.photos||[]; if(!ph.length) return `<p class="ask-note">No photos came with these files. Drop photos with the files next time, or add them on the Inventory card later. The OM will use plain panels where photos go.</p>`;
+  const ph=b.photos||[]; if(!ph.length) return `<p class="ask-note">No photos yet. Paste or drop property photos in the answers below and they will go into the OM when you build. Without photos the OM uses plain panels.</p>`;
   return `<div><div class="ask-note" style="margin-bottom:8px">Photos: tap one to make it the cover, × to leave it out.</div><div class="omb-ph">${ph.map((p,i)=>`<div class="omb-t${i===0?" cov":""}"><button type="button" data-omb-cover="${i}" style="background-image:${cssUrl(p.url)}" aria-label="Use photo ${i+1} as the cover"></button>${i===0?`<span>Cover</span>`:""}<button type="button" class="x" data-omb-drop="${i}" aria-label="Leave out photo ${i+1}">×</button></div>`).join("")}</div></div>`;
 }
 function ombOpenView(b){
@@ -4092,9 +4092,15 @@ async function ombBuild(id){
     if(pics.length){ombSet("Opening the pictures you added…"); const slots=await imageSlots(); for(const a of pics.slice(0,Math.max(0,slots))){try{const r=await fetch(a.url); if(r.ok) imgs.push(await r.blob())}catch(_){}}}
     if(qa.length||extra2){ombSet("Claude is folding your answers in…"); const j=await ombMerge(d,qa,extra2,imgs); const c=ombClean(j); if(c.d.address||c.d.name) d=c.d;}
     const full=ombDerive(d);
-    const blob=await ombPdf(full,b.photos||[],t=>ombSet(t));
+    /* Pictures pasted or dropped in the answers are property photos too: add them to the OM's photos
+       (keep the chosen cover first, skip ones already there, at most 14) and remember them on the record. */
+    let photos=(b.photos||[]).slice();
+    const have=new Set(photos.map(p=>p.id));
+    const addPics=pics.filter(a=>a.id&&!have.has(a.id)&&!(b.droppedPhotos||[]).includes(a.id)).map(a=>({url:a.url,id:a.id,from:a.name||"added picture"}));
+    if(addPics.length){photos=[...photos,...addPics].slice(0,14); b.photos=photos; try{await db.doc("ombuild/"+id).update({photos})}catch(_){}}
+    const blob=await ombPdf(full,photos,t=>ombSet(t));
     /* second edition for phones and tablets: portrait pages, big type */
-    let mBlob=null; try{mBlob=await ombPdf(full,b.photos||[],t=>ombSet(t),true)}catch(_){}
+    let mBlob=null; try{mBlob=await ombPdf(full,photos,t=>ombSet(t),true)}catch(_){}
     ombSet("Saving the OM…");
     const name=ombFile(full), mName=ombFile(full,true);
     const up=await assets.upload(new File([blob],name,{type:"application/pdf"}));
@@ -4156,9 +4162,10 @@ $("list").addEventListener("click",async e=>{
   if(e.target.closest("#omb-wheel")&&b){ombWheel(b.id);return}
   const cv=e.target.closest("[data-omb-cover]"), dr=e.target.closest("[data-omb-drop]");
   if((cv||dr)&&b&&db){const ph=(b.photos||[]).slice(), i=+(cv||dr).dataset[cv?"ombCover":"ombDrop"]; const f=ombReadForm(b);
-    if(cv){const [p]=ph.splice(i,1);ph.unshift(p)} else ph.splice(i,1);
+    let dropped=(b.droppedPhotos||[]).slice();
+    if(cv){const [p]=ph.splice(i,1);ph.unshift(p)} else {const [p]=ph.splice(i,1); if(p&&p.id) dropped.push(p.id)}
     if(document.activeElement&&document.activeElement.blur) document.activeElement.blur();
-    try{await db.doc("ombuild/"+b.id).update({photos:ph,...f})}catch(_){toast("Couldn't save")} return}
+    try{await db.doc("ombuild/"+b.id).update({photos:ph,droppedPhotos:dropped,...f})}catch(_){toast("Couldn't save")} return}
 });
 
 </script>
