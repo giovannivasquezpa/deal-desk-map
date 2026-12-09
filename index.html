@@ -603,16 +603,31 @@ async function draftForMatch(id,m,l){
   const asTenant=dealOf(l)==="lease"||(dealOf(l)==="both"&&wantsOf(b)==="lease");
   if(asTenant){
     const mo=monthlyOf(l);
-    const outL=await sample.json(`Write a short email from Giovanni Vasquez (commercial real estate broker, Miami) to a TENANT client about space for lease. Return ONLY JSON {"subject":"...","body":"..."}.\nRules: subject like "Retail Space For Lease | Coral Gables, FL | $4,500/mo" (or "Land For Lease", "Yard For Lease", "Warehouse For Lease"; use the monthly rent when known)${off?' and it MUST start with "Off-Market | "':''}. Body: "Hi <first name>," (or "Hello," if no first name is known) then ONE sentence on why this space fits what they told us they need; then 4-7 short bullet lines starting with "- " using ONLY facts from the listing: the FIRST bullet MUST be the full street address with city and state; one bullet MUST give the monthly rent${mo?` exactly as "$${mo.toLocaleString("en-US")}/mo"`:""} together with the asking rate and lease type as written (e.g. "- Rent: $4,500/mo ($27/SF/yr, NNN)"), because tenants can't work out the monthly payment from $/SF; one bullet gives the space available; then exactly "Would this space work for you? If so, just reply and I'll send over the flyer, photos and details, and we can set up a tour."; then the signature on 4 lines: "Giovanni Vasquez" / "President & Managing Partner | Synergy Realty Advisors" / "gvasquez@synergyrealtymiami.com | 786.202.3303" / "1839 SW 27th Ave, Miami FL 33145". Use +/- for approximate sizes. No links. Never invent facts (if NNN/CAM charges are not stated, don't add them). Plain text.\nTENANT: ${JSON.stringify({name:b.name||m.buyer,contact:m.contact,needs:b.assets,areas:b.markets,space:b.size,rentBudget:b.rentBudget,notes:String(b.notes||"").slice(0,300)})}\nWHY IT MATCHES: ${m.why}\nLISTING: ${JSON.stringify({...slimListing(l,600),omUrl:undefined})}`,{modelTier:"default"});
+    const outL=await sample.json(`Write a short email from Giovanni Vasquez (commercial real estate broker, Miami) to a TENANT client about space for lease. Return ONLY JSON {"subject":"...","body":"..."}.\nRules: subject like "Retail Space For Lease | Coral Gables, FL | $4,500/mo" (or "Land For Lease", "Yard For Lease", "Warehouse For Lease"; use the monthly rent when known)${off?' and it MUST start with "Off-Market | "':''}. Body: "Hi <first name>," (or "Hello," if no first name is known) then ONE sentence on why this space fits what they told us they need; then 4-7 short bullet lines starting with "- " using ONLY facts from the listing: the FIRST bullet MUST be the full street address with city and state; one bullet MUST give the monthly rent${mo?` exactly as "$${mo.toLocaleString("en-US")}/mo"`:""} together with the asking rate and lease type as written (e.g. "- Rent: $4,500/mo ($27/SF/yr, NNN)"), because tenants can't work out the monthly payment from $/SF; one bullet gives the space available; then exactly "Would this space work for you? If so, just reply and I'll send over the flyer, photos and details, and we can set up a tour."; and STOP there: no sign-off name and no signature block (his Gmail signature is added automatically). Use +/- for approximate sizes. No links. Never invent facts (if NNN/CAM charges are not stated, don't add them). Plain text.\nTENANT: ${JSON.stringify({name:b.name||m.buyer,contact:m.contact,needs:b.assets,areas:b.markets,space:b.size,rentBudget:b.rentBudget,notes:String(b.notes||"").slice(0,300)})}\nWHY IT MATCHES: ${m.why}\nLISTING: ${JSON.stringify({...slimListing(l,600),omUrl:undefined})}`,{modelTier:"default"});
     return finishDraft(id,m,e,outL);
   }
-  const out=await sample.json(`Write a short property email from Giovanni Vasquez (commercial real estate broker, Miami) to a buyer. Return ONLY JSON {"subject":"...","body":"..."}.\nRules: subject like "Industrial Land For Sale | Palm Beach Gardens, FL | $21,000,000"${off?' and it MUST start with "Off-Market | "':' and it must NOT say "Off-Market"'}. Body: "Hi <buyer first name>," (or "Hello," if no first name is known) then ONE sentence on why this fits the buyer's own stated criteria${off?' and that it is being offered privately and is not on the market':''}; then 4-6 short bullet lines starting with "- " using ONLY facts from the listing, and the FIRST bullet MUST be the full street address with city and state; then exactly "Would this be of interest to you? If so, just reply and I'll send over the Offering Memorandum, photos and property details, and we can set up a call or a tour."; then the signature on 4 lines: "Giovanni Vasquez" / "President & Managing Partner | Synergy Realty Advisors" / "gvasquez@synergyrealtymiami.com | 786.202.3303" / "1839 SW 27th Ave, Miami FL 33145". Use +/- for approximate sizes. No links. Never invent facts. Plain text.\nBUYER: ${JSON.stringify({name:b.name||m.buyer,contact:m.contact,assets:b.assets,markets:b.markets,price:b.price,size:b.size,notes:String(b.notes||"").slice(0,300)})}\nWHY IT MATCHES: ${m.why}\nLISTING: ${JSON.stringify(l)}`,{modelTier:"default"});
+  const out=await sample.json(`Write a short property email from Giovanni Vasquez (commercial real estate broker, Miami) to a buyer. Return ONLY JSON {"subject":"...","body":"..."}.\nRules: subject like "Industrial Land For Sale | Palm Beach Gardens, FL | $21,000,000"${off?' and it MUST start with "Off-Market | "':' and it must NOT say "Off-Market"'}. Body: "Hi <buyer first name>," (or "Hello," if no first name is known) then ONE sentence on why this fits the buyer's own stated criteria${off?' and that it is being offered privately and is not on the market':''}; then 4-6 short bullet lines starting with "- " using ONLY facts from the listing, and the FIRST bullet MUST be the full street address with city and state; then exactly "Would this be of interest to you? If so, just reply and I'll send over the Offering Memorandum, photos and property details, and we can set up a call or a tour."; and STOP there: no sign-off name and no signature block (his Gmail signature is added automatically). Use +/- for approximate sizes. No links. Never invent facts. Plain text.\nBUYER: ${JSON.stringify({name:b.name||m.buyer,contact:m.contact,assets:b.assets,markets:b.markets,price:b.price,size:b.size,notes:String(b.notes||"").slice(0,300)})}\nWHY IT MATCHES: ${m.why}\nLISTING: ${JSON.stringify(l)}`,{modelTier:"default"});
   return finishDraft(id,m,e,out);
+}
+/* Giovanni's Gmail signature "synergy om" (photo, phones, email, address, links, Synergy logo), copied from his Gmail
+   into config/gmail-signature-synergy-om. Every draft ends with it, and never with a typed signature. */
+let sigP=null;
+function gmailSignature(){
+  if(!sigP) sigP=db.doc("config/gmail-signature-synergy-om").get().then(d=>(d.exists&&d.data()&&d.data().html)||"").catch(()=>{sigP=null;return ""});
+  return sigP;
+}
+/* Plain-text draft -> HTML email: drop any typed signature the writer added, keep the line breaks, add the Gmail signature. */
+async function draftHtml(body){
+  let t=String(body||"").replace(/\r/g,"");
+  t=t.replace(/\n+\s*(best regards,?|regards,?|thank you,?|thanks,?)?\s*\n*giovanni vasquez[\s\S]*$/i,"").trimEnd();
+  const html=t.split(/\n{2,}/).map(par=>`<div>${esc(par).replace(/\n/g,"<br>")}</div>`).join("<div><br></div>");
+  const sig=await gmailSignature();
+  return `<div dir="ltr" style="font-family:Arial,Helvetica,sans-serif;font-size:14px">${html}</div>${sig||'<div><br>Giovanni Vasquez<br>President &amp; Managing Partner | Synergy Realty Advisors<br>gvasquez@synergyrealtymiami.com | 786.202.3303<br>1839 SW 27th Ave, Miami FL 33145</div>'}`;
 }
 async function finishDraft(id,m,e,out){
   if(!out||!out.subject||!out.body) throw new Error("empty");
   const ref=m.ref||newRef();
-  const r=await mcp.callTool("Gmail","create_draft",{to:[e],subject:String(out.subject).replace(/\s*\|\s*Ref SR-\w+$/,"")+" | Ref "+ref,body:String(out.body)});
+  const r=await mcp.callTool("Gmail","create_draft",{to:[e],subject:String(out.subject).replace(/\s*\|\s*Ref SR-\w+$/,"")+" | Ref "+ref,body:await draftHtml(out.body),html:true,includeSignature:true});
   let p=r&&(r.payload||r.structuredContent); if(!p){try{p=JSON.parse((r.content||[]).find(c=>c.type==="text").text)}catch(_){p={}}}
   const done={status:"draft",ref,draftUrl:(p&&p.viewUrl)||"",draftId:(p&&p.id)||"",threadId:(p&&p.threadId)||"",updated:today(),pitchedAt:new Date().toISOString()};
   if(/^QUEUED \(weekly cap\): /.test(String(m.why||""))) done.why=String(m.why).replace(/^QUEUED \(weekly cap\): /,"");
@@ -2718,7 +2733,7 @@ function savedFits(l){
 const fitsAge=at=>{try{return new Date(at).toLocaleDateString("en-US",{month:"short",day:"numeric"})}catch(_){return""}};
 function showAll({l,rows,total,missed,saved,noCount,at,fresh}){
   pending={kind:"match",all:true,l};
-  const row=r=>{const ex=S.matches.find(m=>m.buyer===r.b.name&&sameProp(m.listing,l.address));return `<li class="v-${r.verdict}"><div class="gauge" aria-label="Fit score ${r.score}">${r.score}</div><div><b>${esc(r.b.name)}${r.b.company?` · ${esc(r.b.company)}`:""}</b><span>${passedOn(r.b,l.address)?`<span class="pass-warn">Passed on this before · </span>`:ex?"Already a match · ":""}${esc(r.headline)}</span></div><button class="btn" type="button" data-ask="all-detail" data-id="${esc(r.b.id)}" data-l="${esc(l.id)}">Details</button></li>`};
+  const row=r=>{const ex=S.matches.find(m=>m.buyer===r.b.name&&sameProp(m.listing,l.address));return `<li class="v-${r.verdict}"><div class="gauge" aria-label="Fit score ${r.score}">${r.score}</div><div><b>${esc(r.b.name)}${r.b.company?` · ${esc(r.b.company)}`:""}</b><span>${passedOn(r.b,l.address)?`<span class="pass-warn">Passed on this before · </span>`:ex?"Already a match · ":""}${esc(r.headline)}</span></div><span class="allfit-btns">${r.verdict!=="no"&&mcp&&canWrite&&db?(ex&&ex.status==="draft"?`<a class="btn" href="${esc(gSearch(ex.ref?`in:draft "Ref ${ex.ref}"`:"in:draft to:"+emailOf(ex)))}" target="_blank" rel="noopener">Open draft</a>`:ex&&ex.status==="sent"?"":`<button class="btn primary" type="button" data-ask="all-draft" data-id="${esc(r.b.id)}" data-l="${esc(l.id)}">Draft email</button>`):""}<button class="btn" type="button" data-ask="all-detail" data-id="${esc(r.b.id)}" data-l="${esc(l.id)}">Details</button></span></li>`};
   const strong=rows.filter(r=>r.verdict==="strong"),possible=rows.filter(r=>r.verdict==="possible"),no=rows.filter(r=>r.verdict==="no"),noN=saved?noCount:no.length;
   const gate=gateFor(l);
   show(`<div class="card"><h3>All buyers → ${esc(l.address)}</h3>
@@ -2731,6 +2746,29 @@ function showAll({l,rows,total,missed,saved,noCount,at,fresh}){
     ${no.length?`<details><summary>Show ${no.length} not a fit</summary><ul class="allfit">${no.map(row).join("")}</ul></details>`:""}
     <div class="actions">${sample?`<button class="btn${saved&&fresh?" primary":""}" type="button" data-ask="all-rerun" data-l="${esc(l.id)}">${saved?"Run it again":"Run again"}</button>`:""}<button class="btn" type="button" data-ask="rematch">Check another</button><button class="btn" type="button" data-ask="close">Close</button></div></div>`);
   setAsk("");
+}
+/* "Draft email" on a row of the all-buyers list: save the match (if it isn't one yet) and write the Gmail draft
+   right away, without opening Details. Same rules as everywhere: price/rent and OM, an email on file, not a broker. */
+async function draftFromAll(b,l,btn){
+  const gate=gateFor(l); if(gate){toast(gate);return}
+  if(isBrokerBuyer(b)){toast("This buyer is a buyer's broker. Open Details to save the match and confirm first.");return}
+  const contact=b.email||b.contact||""; if(!emailOf({contact})){toast("No email on file for "+b.name+". Add it in Buyers first.");return}
+  const r=lastAll&&lastAll.l.id===l.id?lastAll.rows.find(x=>x.b.id===b.id):null;
+  let m=S.matches.find(x=>x.buyer===b.name&&sameProp(x.listing,l.address)), id;
+  btn.disabled=true; const t=btn.textContent; btn.textContent="Writing…";
+  try{
+    if(m){id=m.id; if(!emailOf(m)) m={...m,contact}}
+    else{
+      id="ask-"+String(l.id).slice(0,40)+"-"+b.id;
+      m={buyer:b.name,listing:l.address,status:"new",direction:"Listing to buyer",contact,why:String(r&&r.headline||"").slice(0,500),
+        rule:/\bFL\b|Florida|Miami|Fort Lauderdale|Palm Beach|Orlando|Tampa|Jacksonville|Gainesville|Apopka|Opa-?locka|Medley/i.test((l.city||"")+" "+(l.address||""))?"FL, licensed":"Check state: license swap, cooperating broker or referral",
+        updated:today(),source:"Ask the desk",score:r?r.score:null};
+      await db.doc("matches/"+id).set(m);
+    }
+    const p=await draftForMatch(id,m,l);
+    toast("Draft is in Gmail for "+b.name);
+    btn.outerHTML=`<a class="btn" href="${esc(p&&p.viewUrl||gSearch("in:draft to:"+emailOf(m)))}" target="_blank" rel="noopener">Open draft</a>`;
+  }catch(e){btn.disabled=false;btn.textContent=t;toast(e&&e.code==="weekly_cap"?e.message:e&&e.code==="not_granted"?"Allow Gmail for this page to write drafts.":"Couldn't write the draft. Try again in a moment.")}
 }
 async function saveMatch(withDraft,btn){
   const {b,l,v}=pending||{}; if(!b||!l||!db) return;
@@ -2761,6 +2799,7 @@ askOut.addEventListener("click",e=>{
   if(a==="edit-all"){const l=S.listings.find(x=>x.id===pending.id);if(l)openEdit(l);return}
   if(a==="picked-edit"){const l=S.listings.find(x=>x.id===$("pick-listing").value);if(!l)return;const ed={...(pending.ed||{}),listingId:l.id};showEdit(ed);return}
   if(a==="run-match"){const pb=$("pick-buyer").value,li=S.listings.find(x=>x.id===$("pick-prop").value);if(pb==="*"){if(!li){toast("Choose a property");return}const sv=savedFits(li);if(sv){lastAll=sv;showAll(sv)}else runMatchAll(li);return}const bu=S.buyers.find(x=>x.id===pb);if(!bu||!li){toast("Choose a buyer and a property");return}runMatch(bu,li);return}
+  if(a==="all-draft"){const bu=S.buyers.find(x=>x.id===b.dataset.id),li=S.listings.find(x=>x.id===b.dataset.l);if(bu&&li)draftFromAll(bu,li,b);return}
   if(a==="all-detail"){const bu=S.buyers.find(x=>x.id===b.dataset.id),li=S.listings.find(x=>x.id===b.dataset.l);if(bu&&li)runMatch(bu,li);return}
   if(a==="all-back"){if(lastAll)showAll(lastAll);return}
   if(a==="all-rerun"){const li=S.listings.find(x=>x.id===b.dataset.l);if(li)runMatchAll(li);return}
@@ -2780,6 +2819,7 @@ render();
 </script>
 
 <style>
+.allfit-btns{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;align-items:center}
 .deal-tag{background:#14213d;color:#fff!important;border-radius:999px;padding:1px 9px;font-weight:600;font-size:12px}
 /* ---------- Scores tab ---------- */
 .sc-head{background:var(--panel);border-radius:18px;box-shadow:var(--shadow);padding:16px;display:grid;gap:12px}
