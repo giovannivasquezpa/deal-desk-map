@@ -1137,6 +1137,12 @@ async function pdfText(file){
     return out.replace(/ ?\u0000 ?/g,"fi").replace(/[\u0001-\u0008\u000b\u000c\u000e-\u001f]/g," ").replace(/\s+\n/g,"\n").slice(0,40000);
   }catch(e){return ""}
 }
+/* Scanned or image-only OMs have no text to read, so Claude looks at pictures of the first pages instead,
+   like reading a photocopy. Used whenever the text layer comes back empty or nearly empty. */
+async function pdfPagePics(file,n){
+  try{const lib=await loadPdfjs(); const doc=await lib.getDocument({data:await file.arrayBuffer()}).promise; return await ombPageImages(doc,n||8)}
+  catch(e){return []}
+}
 async function handleFile(file){
   if(!file||!assets||!db) return;
   if(file.type!=="application/pdf"&&!/\.pdf$/i.test(file.name)){toast("Please drop a PDF");return}
@@ -1149,16 +1155,19 @@ async function handleFile(file){
     const base={file:file.name,assetId:up.id,url:up.url,uploaded:today(),at:new Date().toISOString(),status:"queued",text:text.slice(0,20000)};
     await db.doc("intake/"+id).set(base);
     debrandIntake(id,file,text,file.name); /* runs in the background while you check the details */
-    busy="Pulling out the property details…"; render();
-    const f=await omFields(text);
+    let pics=[];
+    if(text.replace(/\s/g,"").length<200){busy="This PDF is a scan, reading the pages as pictures…"; render(); pics=await pdfPagePics(file,8)}
+    else{busy="Pulling out the property details…"; render()}
+    const f=await omFields(text,pics);
     review={id,f,text}; busy=""; render();
-    if(!f.address) toast(text?"Fill in the address, then add it":"Couldn't read text from this PDF. Fill in the details, or leave it for the agent");
+    if(!f.address) toast("Couldn't read the address from this PDF. Fill in the details, then add it");
   }catch(e){busy="";render();toast(e&&e.code==="too_large"?"That PDF is over 20 MB":"Upload failed. Try again in a moment.")}
 }
-async function omFields(text){
+async function omFields(text,pics){
     const f={address:"",city:"",type:"",deal:"sale",price:"",rent:"",leaseType:"",space:"",size:"",zoning:"",cap:"",market:"On market (another broker)",highlights:""};
-    if(sample&&text&&text.length>200){
-      try{const j=await sample.json(`You read commercial real estate Offering Memorandums for a Miami broker. The file may be a sale OM or a FOR LEASE flyer (retail/office/industrial space, a yard, or land for lease). From the text below, return ONLY a JSON object with these string fields: address (street address), city (city and state), type (e.g. "Grocery-anchored shopping center", "Industrial outdoor storage", "Multifamily 24 units", "Retail space", "Land"), deal ("sale" if it is offered for sale, "lease" if the space or land is offered for lease or rent, "both" if offered for sale or lease; a sale of a property that HAS tenants or a net lease is still "sale"), price (sale asking price like "$7,500,000", or "" if not for sale or not stated), rent (asking rent exactly as written, e.g. "$28/SF/yr", "$4,500/mo", "$12,000/month"; "" if not for lease or not stated), leaseType ("NNN", "Gross", "Modified gross" or "" if not stated; add NNN/CAM charges if stated, e.g. "NNN ($9/SF CAM)"), space (the available space for lease, e.g. "1,500 +/- SF" or "2 +/- ac"; list several suites like "Suite 101: 1,200 +/- SF at $30/SF/yr; Suite 104: 2,400 +/- SF at $28/SF/yr"), size (building SF and land acres, using +/- for approximate, e.g. "12,059 +/- SF on 1.59 +/- ac"), zoning, cap (cap rate and/or NOI if stated), highlights (3-5 short facts separated by "; "). Use "" for anything not in the text. Do not invent.\n\nOM TEXT:\n${text.slice(0,30000)}`,{modelTier:"default"});
+    const scan=Array.isArray(pics)&&pics.length>0;
+    if(sample&&((text&&text.replace(/\s/g,"").length>200)||scan)){
+      try{const j=await sample.json(`You read commercial real estate Offering Memorandums for a Miami broker.${scan?" The file is a scan: the attached images are its first pages, in order; read them.":""} The file may be a sale OM or a FOR LEASE flyer (retail/office/industrial space, a yard, or land for lease). From the text below, return ONLY a JSON object with these string fields: address (street address), city (city and state), type (e.g. "Grocery-anchored shopping center", "Industrial outdoor storage", "Multifamily 24 units", "Retail space", "Land"), deal ("sale" if it is offered for sale, "lease" if the space or land is offered for lease or rent, "both" if offered for sale or lease; a sale of a property that HAS tenants or a net lease is still "sale"), price (sale asking price like "$7,500,000", or "" if not for sale or not stated), rent (asking rent exactly as written, e.g. "$28/SF/yr", "$4,500/mo", "$12,000/month"; "" if not for lease or not stated), leaseType ("NNN", "Gross", "Modified gross" or "" if not stated; add NNN/CAM charges if stated, e.g. "NNN ($9/SF CAM)"), space (the available space for lease, e.g. "1,500 +/- SF" or "2 +/- ac"; list several suites like "Suite 101: 1,200 +/- SF at $30/SF/yr; Suite 104: 2,400 +/- SF at $28/SF/yr"), size (building SF and land acres, using +/- for approximate, e.g. "12,059 +/- SF on 1.59 +/- ac"), zoning, cap (cap rate and/or NOI if stated), highlights (3-5 short facts separated by "; "). Use "" for anything not in the ${scan?"pages":"text"}. Do not invent.${text&&text.trim()?`\n\nOM TEXT:\n${text.slice(0,30000)}`:""}`,{modelTier:"default",...(scan?{images:pics.slice(0,8)}:{})});
         if(j&&typeof j==="object") for(const k of Object.keys(f)) if(typeof j[k]==="string"&&k!=="market") f[k]=j[k];
         if(!["sale","lease","both"].includes(f.deal)) f.deal=f.rent&&!f.price?"lease":"sale";
       }catch(e){}
@@ -1170,7 +1179,9 @@ async function finishIntake(id){
   const it=S.intake.find(x=>x.id===id); if(!it||review) return;
   intakeBusy=id; busy="Reading the OM again…"; render();
   try{
-    const f=await omFields(it.text||"");
+    let pics=[];
+    if(String(it.text||"").replace(/\s/g,"").length<200&&it.url){busy="This PDF is a scan, reading the pages as pictures…";render();try{const r=await fetch(it.url);if(r.ok)pics=await pdfPagePics(await r.blob(),8)}catch(_){}}
+    const f=await omFields(it.text||"",pics);
     if(it.address&&!f.address) f.address=it.address;
     review={id,f,text:it.text||""};
     if(!it.unbrandedUrl&&it.url&&it.unbrandedCheck!=="own"){fetch(it.url).then(r=>r.ok?r.blob():null).then(b=>{if(b)debrandIntake(id,b,it.text||"",it.file)}).catch(()=>{})}
