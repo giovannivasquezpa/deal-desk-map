@@ -2619,8 +2619,8 @@ function matchPicker(b,l,m){
   const buyers=activeBuyers();
   show(`<div class="card"><h3>Check a match</h3>${m&&(m.buyerHeard||m.listingHeard)?`<p>Pick the right ones${m.buyerHeard?` for “${esc(m.buyerHeard)}”`:""}${m.listingHeard?` and “${esc(m.listingHeard)}”`:""}.</p>`:"<p>Pick a buyer and a property and Claude checks the buyer's box against it.</p>"}
     <div class="fields">
-      <label>Buyer<select id="pick-buyer"><option value="">Choose a buyer</option><option value="*" ${b==="*"?"selected":""}>All buyers (${buyers.length})</option>${buyers.map(x=>`<option value="${esc(x.id)}" ${b&&b.id===x.id?"selected":""}>${esc(buyerLabel(x))}</option>`).join("")}</select></label>
-      <label>Property<select id="pick-prop"><option value="">Choose a property</option>${S.listings.slice().sort((a,c)=>String(a.address).localeCompare(String(c.address))).map(x=>`<option value="${esc(x.id)}" ${l&&l.id===x.id?"selected":""}>${esc(listingLabel(x))}</option>`).join("")}</select></label>
+      <label>Buyer<input type="search" id="pick-buyer-q" class="pick-q" data-for="pick-buyer" placeholder="Search buyers: name, company or person" autocomplete="off" aria-label="Search buyers"><select id="pick-buyer"><option value="">Choose a buyer</option><option value="*" ${b==="*"?"selected":""}>All buyers (${buyers.length})</option>${buyers.map(x=>`<option value="${esc(x.id)}" ${b&&b.id===x.id?"selected":""}>${esc(buyerLabel(x))}</option>`).join("")}</select></label>
+      <label>Property<input type="search" id="pick-prop-q" class="pick-q" data-for="pick-prop" placeholder="Search properties: address or city" autocomplete="off" aria-label="Search properties"><select id="pick-prop"><option value="">Choose a property</option>${S.listings.slice().sort((a,c)=>String(a.address).localeCompare(String(c.address))).map(x=>`<option value="${esc(x.id)}" ${l&&l.id===x.id?"selected":""}>${esc(listingLabel(x))}</option>`).join("")}</select></label>
     </div>
     <div class="actions"><button class="btn primary" type="button" data-ask="run-match">Check the fit</button><button class="btn" type="button" data-ask="close">Cancel</button></div></div>`);
 }
@@ -2808,6 +2808,24 @@ async function saveMatch(withDraft,btn){
   }catch(e){btn.disabled=false;btn.textContent=t;toast(e&&e.code==="weekly_cap"?e.message+" The match was saved and queued.":e&&e.code==="not_granted"?"Allow Gmail for this page to write drafts. The match was saved.":"Couldn't save. Try again in a moment.")}
 }
 
+/* Search boxes above the buyer and property lists in "Check a match": typing narrows the list (like a contacts
+   search) and picks the first hit, so you don't have to scroll through hundreds of buyers. */
+askOut.addEventListener("input",e=>{
+  const q=e.target.closest(".pick-q"); if(!q) return;
+  const sel=document.getElementById(q.dataset.for); if(!sel) return;
+  const words=fold(q.value).split(/\s+/).filter(Boolean);
+  let first=null, n=0;
+  [...sel.options].forEach(o=>{
+    if(!o.value||o.value==="*"){o.hidden=!!words.length&&o.value!=="*";return}
+    const t=fold(o.textContent), ok=!words.length||words.every(w=>t.includes(w));
+    o.hidden=!ok; if(ok){n++; if(!first) first=o}
+  });
+  if(words.length&&first) sel.value=first.value; else if(words.length) sel.value="";
+  q.setAttribute("title",words.length?`${n} match${n===1?"":"es"}`:"");
+  let c=q.parentNode.querySelector(".pick-n"); if(!c){c=document.createElement("small");c.className="pick-n";q.after(c)}
+  c.textContent=words.length?(n?`${n} match${n===1?"":"es"}${n>1?", pick one below":""}`:"No match"):"";
+});
+askOut.addEventListener("keydown",e=>{const q=e.target.closest(".pick-q");if(q&&e.key==="Enter"){e.preventDefault();const sel=document.getElementById(q.dataset.for);if(sel)sel.focus()}});
 askOut.addEventListener("click",e=>{
   const b=e.target.closest("[data-ask]"); if(!b) return;
   const a=b.dataset.ask;
@@ -2840,6 +2858,9 @@ render();
 </script>
 
 <style>
+.pick-q{display:block;width:100%;box-sizing:border-box;margin:4px 0 6px;font:400 15px var(--ui,inherit);color:var(--ink,#111);background:var(--panel,#fff);border:1px solid var(--line,#ddd);border-radius:10px;padding:9px 12px}
+.pick-q:focus{outline:none;border-color:var(--accent,#0a66ff)}
+.pick-n{display:block;font-size:12px;color:var(--muted,#666);margin:-2px 0 6px}
 .allfit-btns{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;align-items:center}
 .deal-tag{background:#14213d;color:#fff!important;border-radius:999px;padding:1px 9px;font-weight:600;font-size:12px}
 /* ---------- Scores tab ---------- */
