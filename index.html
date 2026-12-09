@@ -2609,7 +2609,7 @@ function doSearch(s,say){
 /* Match */
 function startMatch(m){
   const buyers=activeBuyers();
-  if(m.buyerId==="*"){const l=S.listings.find(x=>x.id===m.listingId)||bestGuess(S.listings,m.listingHeard,listingLabel);if(l&&S.listings.some(x=>x.id===m.listingId)){const sv=savedFits(l);if(sv){lastAll=sv;return showAll(sv)}return runMatchAll(l)}return matchPicker("*",l,m)}
+  if(m.buyerId==="*"){const l=S.listings.find(x=>x.id===m.listingId)||bestGuess(S.listings,m.listingHeard,listingLabel);if(l&&S.listings.some(x=>x.id===m.listingId)) return openAll(l);return matchPicker("*",l,m)}
   let b=S.buyers.find(x=>x.id===m.buyerId)||bestGuess(buyers,m.buyerHeard,buyerLabel);
   let l=S.listings.find(x=>x.id===m.listingId)||bestGuess(S.listings,m.listingHeard,listingLabel);
   if(b&&l&&S.buyers.some(x=>x.id===m.buyerId)&&S.listings.some(x=>x.id===m.listingId)) return runMatch(b,l);
@@ -2685,12 +2685,14 @@ PROPERTY: ${JSON.stringify(listing)}`,{modelTier:"complex",signal:(askCtl=new Ab
 }
 /* Check one property against every active buyer: quick screen in batches, ranked, tap any row for the full check. */
 let lastAll=null;
-async function runMatchAll(l){
-  const buyers=activeBuyers().filter(b=>dealFits(b,l));
+async function runMatchAll(l,opt){
+  opt=opt||{};
+  const all=activeBuyers().filter(b=>dealFits(b,l));
+  const buyers=opt.only?all.filter(b=>opt.only.has(String(b.id))):all;
   if(!buyers.length){toast(dealOf(l)==="lease"?"No tenants on the desk yet. Mark a buyer as \"Leases space\" in the Buyers tab.":"No active buyers on the desk");return}
   pending={kind:"match",all:true,l};
   lastAll=null;
-  thinking(`Checking all ${buyers.length} ${dealOf(l)==="lease"?"tenants":"buyers"} against ${l.address}…`);
+  thinking(opt.only?`Checking the ${buyers.length} ${dealOf(l)==="lease"?"tenant":"buyer"}${buyers.length>1?"s":""} added since the last run against ${l.address}…`:`Checking all ${buyers.length} ${dealOf(l)==="lease"?"tenants":"buyers"} against ${l.address}…`);
   const listing=slimListing(l,500);
   const slim=b=>({id:b.id,name:b.name,company:b.company,wants:wantsOf(b),assets:b.assets,markets:b.markets,size:b.size,price:b.price,rentBudget:b.rentBudget||undefined,returns:b.returns,avoid:b.avoid,offMarket:b.offMarket,notes:String(b.notes||"").slice(0,250)});
   const chunks=[];for(let i=0;i<buyers.length;i+=20)chunks.push(buyers.slice(i,i+20));
@@ -2711,21 +2713,40 @@ BUYERS: ${JSON.stringify(c.map(slim))}`,{modelTier:"complex",signal:ctl.signal})
   }catch(e){show("");return}
   const failed=results.filter(r=>r===null).length;
   const byId=new Map();results.flat().forEach(r=>{if(r&&r.id)byId.set(String(r.id),r)});
-  const rows=buyers.map(b=>{const r=byId.get(String(b.id));if(!r)return null;const verdict=["strong","possible","no"].includes(r.verdict)?r.verdict:"possible";return {b,verdict,score:Math.max(0,Math.min(100,Math.round(Number(r.score)||0))),headline:String(r.headline||"")}}).filter(Boolean).sort((a,c)=>c.score-a.score);
-  if(!rows.length){fail("Couldn't check the buyers","Try again in a moment.");return}
+  const fresh=buyers.map(b=>{const r=byId.get(String(b.id));if(!r)return null;const verdict=["strong","possible","no"].includes(r.verdict)?r.verdict:"possible";return {b,verdict,score:Math.max(0,Math.min(100,Math.round(Number(r.score)||0))),headline:String(r.headline||"")}}).filter(Boolean);
+  if(!fresh.length){if(opt.base){const sv=savedFits(l);if(sv){lastAll=sv;showAll(sv)}toast("Couldn't check the new buyers. Tap Run it again.");return}fail("Couldn't check the buyers","Try again in a moment.");return}
+  /* Checking only the buyers added since the last run: add them to the saved run instead of starting over. */
+  const base=opt.base||null, baseRows=base?(savedFits(l)||{rows:[]}).rows.filter(r=>!fresh.some(x=>x.b.id===r.b.id)):[];
+  const rows=[...baseRows,...fresh].sort((a,c)=>c.score-a.score);
   const at=new Date().toISOString();
-  lastAll={l,rows,total:buyers.length,missed:buyers.length-rows.length,failed,at,checked:new Set(rows.map(r=>String(r.b.id)))};
+  const checkedIds=[...new Set([...(base&&base.checked||[]).map(String),...fresh.map(r=>String(r.b.id))])];
+  const total=base?(Number(base.total)||0)+fresh.length:buyers.length;
+  const noFit=(base?Number(base.noFit)||0:0)+fresh.filter(r=>r.verdict==="no").length;
+  lastAll={l,rows,total,missed:buyers.length-fresh.length,failed,at,checked:new Set(checkedIds),saved:!!base,noCount:noFit,fresh:0};
   showAll(lastAll);
   if(db&&canWrite){
     const keep=rows.filter(r=>r.verdict!=="no").map(r=>({id:r.b.id,name:r.b.name,company:r.b.company||"",verdict:r.verdict,score:r.score,headline:r.headline.slice(0,300)}));
-    try{await db.doc("fits/"+l.id).set({listingId:l.id,address:l.address,at,total:buyers.length,noFit:rows.filter(r=>r.verdict==="no").length,checked:rows.map(r=>r.b.id),rows:keep});toast("Saved on the property")}
+    const noRows=rows.filter(r=>r.verdict==="no").map(r=>({id:r.b.id,score:r.score,headline:r.headline.slice(0,160)}));
+    try{await db.doc("fits/"+l.id).set({listingId:l.id,address:l.address,at:base&&base.at||at,updatedAt:at,total,noFit,checked:checkedIds,rows:keep,noRows});toast(base?`Added ${fresh.length} new buyer${fresh.length>1?"s":""} to the saved run`:"Saved on the property")}
     catch(e){toast("Couldn't save the results on the property")}
+  }
+}
+/* Open the "all buyers" view for a property: the saved run if there is one, and any buyer added since then
+   (like Mark Shub at GDF Properties) gets checked right away and added to it, so nobody is left off the list. */
+function openAll(l){
+  const sv=savedFits(l);
+  if(!sv) return runMatchAll(l);
+  lastAll=sv; showAll(sv);
+  if(sv.fresh&&sample&&canWrite&&db){
+    const f=S.fits.find(x=>x.id===l.id||x.listingId===l.id), checked=new Set((f.checked||[]).map(String));
+    const only=new Set(activeBuyers().filter(b=>dealFits(b,l)&&!checked.has(String(b.id))).map(b=>String(b.id)));
+    if(only.size<=60) return runMatchAll(l,{only,base:f});
   }
 }
 /* A saved all-buyers run, rebuilt against today's buyer list */
 function savedFits(l){
   const f=S.fits.find(x=>x.id===l.id||x.listingId===l.id); if(!f) return null;
-  const rows=(f.rows||[]).map(r=>{const b=S.buyers.find(x=>x.id===r.id);return b?{b,verdict:r.verdict,score:r.score,headline:r.headline||""}:null}).filter(Boolean).sort((a,c)=>c.score-a.score);
+  const rows=[...(f.rows||[]),...(f.noRows||[]).map(r=>({...r,verdict:"no"}))].map(r=>{const b=S.buyers.find(x=>x.id===r.id);return b?{b,verdict:r.verdict,score:r.score,headline:r.headline||""}:null}).filter(Boolean).sort((a,c)=>c.score-a.score);
   const checked=new Set((f.checked||[]).map(String));
   const fresh=activeBuyers().filter(b=>dealFits(b,l)&&!checked.has(String(b.id))).length;
   return {l,rows,total:f.total||0,noCount:f.noFit||0,missed:0,at:f.at,saved:true,fresh};
@@ -2734,7 +2755,7 @@ const fitsAge=at=>{try{return new Date(at).toLocaleDateString("en-US",{month:"sh
 function showAll({l,rows,total,missed,saved,noCount,at,fresh}){
   pending={kind:"match",all:true,l};
   const row=r=>{const ex=S.matches.find(m=>m.buyer===r.b.name&&sameProp(m.listing,l.address));return `<li class="v-${r.verdict}"><div class="gauge" aria-label="Fit score ${r.score}">${r.score}</div><div><b>${esc(r.b.name)}${r.b.company?` · ${esc(r.b.company)}`:""}</b><span>${passedOn(r.b,l.address)?`<span class="pass-warn">Passed on this before · </span>`:ex?"Already a match · ":""}${esc(r.headline)}</span></div><span class="allfit-btns">${r.verdict!=="no"&&mcp&&canWrite&&db?(ex&&ex.status==="draft"?`<a class="btn" href="${esc(gSearch(ex.ref?`in:draft "Ref ${ex.ref}"`:"in:draft to:"+emailOf(ex)))}" target="_blank" rel="noopener">Open draft</a>`:ex&&ex.status==="sent"?"":`<button class="btn primary" type="button" data-ask="all-draft" data-id="${esc(r.b.id)}" data-l="${esc(l.id)}">Draft email</button>`):""}<button class="btn" type="button" data-ask="all-detail" data-id="${esc(r.b.id)}" data-l="${esc(l.id)}">Details</button></span></li>`};
-  const strong=rows.filter(r=>r.verdict==="strong"),possible=rows.filter(r=>r.verdict==="possible"),no=rows.filter(r=>r.verdict==="no"),noN=saved?noCount:no.length;
+  const strong=rows.filter(r=>r.verdict==="strong"),possible=rows.filter(r=>r.verdict==="possible"),no=rows.filter(r=>r.verdict==="no"),noN=saved?Math.max(noCount||0,no.length):no.length;
   const gate=gateFor(l);
   show(`<div class="card"><h3>All buyers → ${esc(l.address)}</h3>
     <p>${strong.length} strong, ${possible.length} possible, ${noN} not a fit, out of ${total} buyers.${missed?` ${missed} couldn't be checked; run it again to retry them.`:""} Tap Details to see the full check, save the match or write the Gmail draft.</p>
@@ -2798,7 +2819,7 @@ askOut.addEventListener("click",e=>{
   if(a==="save-edit") return saveEdit(b);
   if(a==="edit-all"){const l=S.listings.find(x=>x.id===pending.id);if(l)openEdit(l);return}
   if(a==="picked-edit"){const l=S.listings.find(x=>x.id===$("pick-listing").value);if(!l)return;const ed={...(pending.ed||{}),listingId:l.id};showEdit(ed);return}
-  if(a==="run-match"){const pb=$("pick-buyer").value,li=S.listings.find(x=>x.id===$("pick-prop").value);if(pb==="*"){if(!li){toast("Choose a property");return}const sv=savedFits(li);if(sv){lastAll=sv;showAll(sv)}else runMatchAll(li);return}const bu=S.buyers.find(x=>x.id===pb);if(!bu||!li){toast("Choose a buyer and a property");return}runMatch(bu,li);return}
+  if(a==="run-match"){const pb=$("pick-buyer").value,li=S.listings.find(x=>x.id===$("pick-prop").value);if(pb==="*"){if(!li){toast("Choose a property");return}openAll(li);return}const bu=S.buyers.find(x=>x.id===pb);if(!bu||!li){toast("Choose a buyer and a property");return}runMatch(bu,li);return}
   if(a==="all-draft"){const bu=S.buyers.find(x=>x.id===b.dataset.id),li=S.listings.find(x=>x.id===b.dataset.l);if(bu&&li)draftFromAll(bu,li,b);return}
   if(a==="all-detail"){const bu=S.buyers.find(x=>x.id===b.dataset.id),li=S.listings.find(x=>x.id===b.dataset.l);if(bu&&li)runMatch(bu,li);return}
   if(a==="all-back"){if(lastAll)showAll(lastAll);return}
@@ -2811,7 +2832,7 @@ askOut.addEventListener("click",e=>{
 /* Buttons on each Inventory card */
 $("list").addEventListener("click",e=>{
   const ed=e.target.closest("[data-edit]"); if(ed){const l=S.listings.find(x=>x.id===ed.dataset.edit);if(l){openEdit(l);if(ed.dataset.focus){const i=document.querySelector(`.fields [data-f="${ed.dataset.focus}"]`);if(i)setTimeout(()=>i.focus({preventScroll:true}),300)}}return}
-  const fb=e.target.closest("[data-fits]"); if(fb){const l=S.listings.find(x=>x.id===fb.dataset.fits),sv=l&&savedFits(l);if(sv){lastAll=sv;showAll(sv);$("ask-title").scrollIntoView({behavior:"smooth",block:"start"})}return}
+  const fb=e.target.closest("[data-fits]"); if(fb){const l=S.listings.find(x=>x.id===fb.dataset.fits);if(l){openAll(l);$("ask-title").scrollIntoView({behavior:"smooth",block:"start"})}return}
   const mf=e.target.closest("[data-matchfor]"); if(mf){const l=S.listings.find(x=>x.id===mf.dataset.matchfor);if(l){matchPicker(null,l);$("ask-title").scrollIntoView({behavior:"smooth",block:"start"})}}
 });
 grow();
