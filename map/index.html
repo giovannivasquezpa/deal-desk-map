@@ -296,6 +296,7 @@ function cat(l){
   return 'Other';
 }
 function priceNum(l){return typeof l.price==='number'?l.price:null}
+function leaseOf(l){const d=String(l.deal||'');if(d==='lease'||d==='both')return d;if(d==='sale')return '';if(/\/\s*(mo|yr|sf)|month/i.test(String(l.price||'')))return 'lease';return /\b(for lease|for rent)\b/i.test(String(l.type||''))?(typeof l.price==='number'?'both':'lease'):''}
 function parseMoney(v){v=String(v||'').toLowerCase().replace(/[$,\s]/g,'');if(!v)return null;let m=1;if(v.endsWith('m')){m=1e6;v=v.slice(0,-1)}else if(v.endsWith('k')){m=1e3;v=v.slice(0,-1)}const n=parseFloat(v);return isNaN(n)?null:n*m}
 function passes(l){
   if(!shows(l)) return false;
@@ -450,11 +451,11 @@ function openCard(l){
     <h2>${esc(title(l))}</h2>
     <div class="sub">${esc(addr)}</div>
     <div class="price">${esc(fullMoney(l.price))}</div>
-    <div class="badges"><span class="badge" style="background:${c};color:#fff">${label}</span>${l.type?`<span class="badge">${esc(l.type)}</span>`:''}${l.matchCount!=null?`<span class="badge">${l.matchCount} buyer matches</span>`:''}</div>
+    <div class="badges"><span class="badge" style="background:${c};color:#fff">${label}</span>${leaseOf(l)?`<span class="badge" style="background:#14213d;color:#fff">${leaseOf(l)==='both'?'Sale or lease':'For lease'}</span>`:''}${l.type?`<span class="badge">${esc(l.type)}</span>`:''}${l.matchCount!=null?`<span class="badge">${l.matchCount} buyer matches</span>`:''}</div>
     ${hl.length?`<div class="sec">Highlights</div><ul class="hl">${hl.map(h=>`<li>${esc(h)}</li>`).join('')}</ul>`:''}
     <div class="sec">Details</div>
     <dl class="grid">
-      ${row('Size',esc(l.size))}${row('Zoning',esc(l.zoning))}${row('Market',esc(l.market))}
+      ${row('Rent',esc(l.rentMonthly?('$'+Number(l.rentMonthly).toLocaleString('en-US')+'/mo'+(l.rent&&!/mo|month/i.test(l.rent)?' ('+l.rent+(l.leaseType?' '+l.leaseType:'')+')':'')):(l.rent||'')))}${row('Available',esc(l.space))}${row('Size',esc(l.size))}${row('Zoning',esc(l.zoning))}${row('Market',esc(l.market))}
       ${row('Commission',esc([l.commission,l.commissionNote].filter(Boolean).join(' · ')))}
       ${row('Listing broker',l.listingBroker?linkify(l.listingBroker):'')}${row('Contact',l.contact?linkify(l.contact):'')}
       ${row('Waiting on',esc(l.waitingOn))}${row('Note',esc(l.neighborNote))}${row('OM file',esc(l.omFile))}${row('APN',esc(l.apn))}

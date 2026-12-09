@@ -418,6 +418,82 @@ nav button[aria-selected="true"] .ti{color:var(--accent)}
 const S={ombuild:[],schedule:[],followups:[],scores:[],tasks:[],bov:[],intake:[],buyers:[],listings:[],matches:[],watch:[],outreach:[],runs:[],fits:[]};
 /* Giovanni's rule: a stated minimum is a floor, not proof the buyer can afford a deal far bigger than that. */
 const CAPACITY_RULE=`CAPACITY (check this every time): a buyer's stated minimum ("multifamily 5+ units", "10,000 SF and up", "$1M+") is a floor, NOT proof they can afford something much bigger. Before calling a fit, judge whether the deal is within what this buyer can realistically buy, using their stated price range, typical deal size, past purchases, company or fund size, or lender/equity backing written in their box or notes. If the property's price or scale is far above anything in the box that supports their capacity (for example a 230-unit, $20M+ apartment community for a buyer whose box only says "5+ units" with no price range or institutional backing), it is NOT a strong fit: verdict "possible" at most, score no higher than 50, and say plainly that capacity is unproven. If their box or notes point to small deals (individual or first-time investor, a few small properties, deals of a few million or less), it is "no" with score under 30. Large deals (roughly 100+ units, or $15M and up) are usually bought by big companies, funds and institutions: an individual or small-company buyer whose box only gives an open-ended minimum does not count as able to buy one unless their notes show that kind of backing or track record. The same goes the other way: a property far below an institutional buyer's minimum check size is "no".`;
+/* ---------- For sale / for lease ----------
+   Every property is "sale", "lease" or "both" (sale or lease); every buyer box says whether they buy, lease or both
+   (blank = buy). Like a listing site's For Sale / For Lease switch: a tenant only ever sees space for lease, a buyer only
+   sees property for sale, and "both" sees both. Old cards that only wrote "for lease" in the type or "$25,000/mo" in the
+   price still count as lease. */
+const DEALS=[["sale","For sale"],["lease","For lease"],["both","Sale or lease"]];
+const WANTS=[["","Buys (not said)"],["buy","Buys property"],["lease","Leases space (tenant)"],["both","Buys or leases"]];
+function dealOf(l){
+  const d=String(l&&l.deal||"").toLowerCase();
+  if(d==="sale"||d==="lease"||d==="both") return d;
+  const t=String(l&&l.type||"")+" "+String(l&&l.market||"");
+  const leaseWords=/\b(for lease|for rent)\b/i.test(t)||(/\blease\b/i.test(String(l&&l.type||""))&&!/net lease|nnn|nn\+?|ground lease|leased|lease investment/i.test(String(l&&l.type||"")));
+  const ratePrice=/\/\s*(mo|yr|sf)|per (month|year|sf)|month/i.test(String(l&&l.price||""));
+  if(ratePrice) return "lease";
+  if(leaseWords) return typeof (l&&l.price)==="number"&&l.price>0?"both":"lease";
+  return "sale";
+}
+function wantsOf(b){const w=String(b&&b.wants||"").toLowerCase();return w==="lease"||w==="both"?w:"buy"}
+/* Can this person be offered this deal at all? A tenant never gets a sale-only property and a buyer never gets lease-only space. */
+function dealFits(b,l){
+  const d=dealOf(l),w=wantsOf(b);
+  /* sale-or-lease: offer it as a lease only when a rent is set, and as a sale only when a price is set */
+  if(d==="both"){const rent=!!(monthlyOf(l)||/\d/.test(rentOf(l))),price=typeof l.price==="number"&&l.price>0;return w==="lease"?rent:w==="buy"?price:rent||price}
+  if(w==="both") return true;
+  return d==="sale"?w==="buy":w==="lease";
+}
+function sizeSf(t){
+  const s=String(t||"").replace(/,/g,"");
+  let m=/(\d+(?:\.\d+)?)\s*\+?\/?-?\s*(?:\+\/-\s*)?(?:sf|sq\.?\s*ft|square feet)\b/i.exec(s); if(m) return Number(m[1]);
+  m=/(\d+(?:\.\d+)?)\s*\+?\/?-?\s*(?:\+\/-\s*)?(?:ac|acres?)\b/i.exec(s); if(m) return Math.round(Number(m[1])*43560);
+  return null;
+}
+/* Monthly rent out of whatever the flyer says: "$25,000/mo", "16,000 per month", "$28/SF/yr NNN" (needs the SF),
+   "$2.50/SF/mo", "$300,000/yr". Returns dollars per month, or null when it can't be worked out. */
+function rentMonthlyOf(rent,size){
+  const s=String(rent||"").toLowerCase().replace(/,/g,""); if(!/\d/.test(s)) return null;
+  const n=Number((/(\d+(?:\.\d+)?)\s*(k|m)?/.exec(s.replace(/\$/g,""))||[])[1]); if(!n) return null;
+  const k=/\d\s*k\b/.test(s)?1e3:1;
+  const perSf=/\/\s*(sf|sq|ft)|per (sf|square)|psf|\bsf\s*\/|\/sf/.test(s);
+  const yearly=/\/\s*(yr|year|annum)|per (year|annum)|annual|\byr\b|\bp\.?a\b/.test(s);
+  if(perSf){const sf=sizeSf(size); if(!sf) return null; return Math.round(n*sf/(/\/\s*mo|month|monthly/.test(s)&&!yearly?1:12))}
+  return Math.round(yearly?n*k/12:n*k);
+}
+function rentOf(l){
+  if(l&&l.rent) return String(l.rent);
+  return dealOf(l)==="lease"&&l&&typeof l.price==="string"?l.price:"";
+}
+function monthlyOf(l){
+  const n=Number(l&&l.rentMonthly); if(n>0) return n;
+  return rentMonthlyOf(rentOf(l),l&&(l.space||l.size));
+}
+/* "$4,200/mo ($28/SF/yr NNN)": the monthly payment always first, since clients can't work it out from $/SF. */
+function rentLabel(l){
+  const m=monthlyOf(l), r=rentOf(l), lt=l&&l.leaseType?" "+l.leaseType:"";
+  const mo=m?"$"+m.toLocaleString("en-US")+"/mo":"";
+  if(mo&&r&&(!/\/\s*mo\b|per month|month/i.test(r)||/sf|sq/i.test(r))) return `${mo} (${r}${lt&&!r.toLowerCase().includes(String(l.leaseType).toLowerCase())?lt:""})`;
+  return (mo||r)+(lt&&!(mo||r).toLowerCase().includes(String(l.leaseType).toLowerCase())?lt:"");
+}
+/* Clean up a listing before it's saved: work out the monthly rent and keep a readable price on lease-only cards. */
+function leaseNormalize(doc,old){
+  const d=dealOf({...(old||{}),...doc});
+  if(doc.deal===undefined&&(!old||!old.deal)) doc.deal=d;
+  if(d==="sale") return doc;
+  const merged={...(old||{}),...doc};
+  const m=rentMonthlyOf(merged.rent||(d==="lease"&&typeof merged.price==="string"?merged.price:""),merged.space||merged.size);
+  if(m) doc.rentMonthly=m;
+  if(d==="lease"&&(!merged.price||merged.price==="")&&(merged.rent||m)) doc.price=m?"$"+m.toLocaleString("en-US")+"/mo":merged.rent;
+  return doc;
+}
+/* What the matchmaker sees of a property: sale price, or rent with the monthly payment worked out. */
+function slimListing(l,hl){
+  const d=dealOf(l), o={address:l.address,city:l.city,type:l.type,deal:d,price:d==="lease"?undefined:l.price,size:l.size,zoning:l.zoning,market:l.market,status:l.status,highlights:String(l.highlights||"").slice(0,hl||500)};
+  if(d!=="sale"){o.rent=rentOf(l)||undefined;o.monthlyRent=monthlyOf(l)||undefined;o.leaseType=l.leaseType||undefined;o.space=l.space||undefined}
+  return o;
+}
+const LEASE_RULE=`DEAL TYPE (hard rule): each property has deal "sale", "lease" or "both" (offered for sale or lease); each buyer has wants "buy", "lease" or "both" (a tenant looking for space is "lease"). A sale-only property never fits a buyer who only leases, and a lease-only property never fits a buyer who only buys. For a lease the person is a TENANT: judge the use and property type, the area, the available space (SF or acres) against the space they need, and the monthly rent against their rent budget; "capacity" means whether they can carry the rent, not a purchase price. Land or yard for lease fits tenants who need outdoor storage, truck or trailer parking, a yard, parking or a ground lease.`;
 let tab="matches", filter="open", tfilter="open", ffilter="upcoming", downloads=null, db=null, mcp=null, canWrite=true, loaded=false, assets=null, sample=null, review=null, busy="", intakeBusy="";
 try{const h=(location.hash||"").slice(1); if(Object.keys(S).includes(h)||h==="library") tab=h;}catch(e){}
 
@@ -523,7 +599,17 @@ async function draftForMatch(id,m,l){
   }
   const b=S.buyers.find(x=>x.name===m.buyer)||{};
   const off=/^Off/i.test(l.market||"");
+  /* Space for lease (or sale-or-lease offered to a tenant): a tenant email with the monthly payment spelled out. */
+  const asTenant=dealOf(l)==="lease"||(dealOf(l)==="both"&&wantsOf(b)==="lease");
+  if(asTenant){
+    const mo=monthlyOf(l);
+    const outL=await sample.json(`Write a short email from Giovanni Vasquez (commercial real estate broker, Miami) to a TENANT client about space for lease. Return ONLY JSON {"subject":"...","body":"..."}.\nRules: subject like "Retail Space For Lease | Coral Gables, FL | $4,500/mo" (or "Land For Lease", "Yard For Lease", "Warehouse For Lease"; use the monthly rent when known)${off?' and it MUST start with "Off-Market | "':''}. Body: "Hi <first name>," (or "Hello," if no first name is known) then ONE sentence on why this space fits what they told us they need; then 4-7 short bullet lines starting with "- " using ONLY facts from the listing: the FIRST bullet MUST be the full street address with city and state; one bullet MUST give the monthly rent${mo?` exactly as "$${mo.toLocaleString("en-US")}/mo"`:""} together with the asking rate and lease type as written (e.g. "- Rent: $4,500/mo ($27/SF/yr, NNN)"), because tenants can't work out the monthly payment from $/SF; one bullet gives the space available; then exactly "Would this space work for you? If so, just reply and I'll send over the flyer, photos and details, and we can set up a tour."; then the signature on 4 lines: "Giovanni Vasquez" / "President & Managing Partner | Synergy Realty Advisors" / "gvasquez@synergyrealtymiami.com | 786.202.3303" / "1839 SW 27th Ave, Miami FL 33145". Use +/- for approximate sizes. No links. Never invent facts (if NNN/CAM charges are not stated, don't add them). Plain text.\nTENANT: ${JSON.stringify({name:b.name||m.buyer,contact:m.contact,needs:b.assets,areas:b.markets,space:b.size,rentBudget:b.rentBudget,notes:String(b.notes||"").slice(0,300)})}\nWHY IT MATCHES: ${m.why}\nLISTING: ${JSON.stringify({...slimListing(l,600),omUrl:undefined})}`,{modelTier:"default"});
+    return finishDraft(id,m,e,outL);
+  }
   const out=await sample.json(`Write a short property email from Giovanni Vasquez (commercial real estate broker, Miami) to a buyer. Return ONLY JSON {"subject":"...","body":"..."}.\nRules: subject like "Industrial Land For Sale | Palm Beach Gardens, FL | $21,000,000"${off?' and it MUST start with "Off-Market | "':' and it must NOT say "Off-Market"'}. Body: "Hi <buyer first name>," (or "Hello," if no first name is known) then ONE sentence on why this fits the buyer's own stated criteria${off?' and that it is being offered privately and is not on the market':''}; then 4-6 short bullet lines starting with "- " using ONLY facts from the listing, and the FIRST bullet MUST be the full street address with city and state; then exactly "Would this be of interest to you? If so, just reply and I'll send over the Offering Memorandum, photos and property details, and we can set up a call or a tour."; then the signature on 4 lines: "Giovanni Vasquez" / "President & Managing Partner | Synergy Realty Advisors" / "gvasquez@synergyrealtymiami.com | 786.202.3303" / "1839 SW 27th Ave, Miami FL 33145". Use +/- for approximate sizes. No links. Never invent facts. Plain text.\nBUYER: ${JSON.stringify({name:b.name||m.buyer,contact:m.contact,assets:b.assets,markets:b.markets,price:b.price,size:b.size,notes:String(b.notes||"").slice(0,300)})}\nWHY IT MATCHES: ${m.why}\nLISTING: ${JSON.stringify(l)}`,{modelTier:"default"});
+  return finishDraft(id,m,e,out);
+}
+async function finishDraft(id,m,e,out){
   if(!out||!out.subject||!out.body) throw new Error("empty");
   const ref=m.ref||newRef();
   const r=await mcp.callTool("Gmail","create_draft",{to:[e],subject:String(out.subject).replace(/\s*\|\s*Ref SR-\w+$/,"")+" | Ref "+ref,body:String(out.body)});
@@ -698,7 +784,8 @@ function passSection(b){
 }
 function buyerRow(b){
   const st=b.status||"active";
-  const f=[["Assets",b.assets],["Markets",b.markets],["Size",b.size],["Price",b.price],["Return",b.returns],["Avoid",b.avoid]].filter(x=>x[1]);
+  const w=wantsOf(b);
+  const f=[["Wants",w==="lease"?"Leases space (tenant)":w==="both"?"Buys or leases":""],["Assets",b.assets],["Markets",b.markets],["Size",b.size],["Price",b.price],["Rent budget",b.rentBudget],["Return",b.returns],["Avoid",b.avoid]].filter(x=>x[1]);
   return `<article class="row s-${st==="active"?"sent":"passed"}${engOf(b).tier===2?" quiet":""}">
     <h3>${esc(b.name)}</h3><span class="pill p-${st==="active"?"active":"passed"}">${st==="active"?"Active":"Inactive"}</span>
     <div class="meta">${replyBadge(b)}<span><b>${esc(b.contact)}</b></span>${b.email?`<span>${esc(b.email)}</span>`:""}${b.source?`<span>Source: ${esc(b.source)}</span>`:""}</div>
@@ -892,11 +979,11 @@ function listingRow(l){
     <h3>${esc(l.address)}</h3><span class="pill p-${st.replace(/\s+/g,"-")}">${LABEL[st]||esc(st)}</span>
     ${st==="coming soon"?`<div class="waiting"><b>Waiting on:</b> ${esc(l.waitingOn||"price and OM")}${l.contact?` · ${esc(l.contact)}`:""}</div>`:""}
     ${nc?`<div class="meta"><span class="nocomm" title="${esc(l.commissionNote||"Listing side pays no buyer's broker commission")}">No commission</span>${l.commissionNote?`<span>${esc(l.commissionNote)}</span>`:""}</div>`:l.commission==="offered"&&l.commissionNote?`<div class="meta"><span>Commission: <b>${esc(l.commissionNote)}</b></span></div>`:""}
-    <div class="meta"><span><b>${esc(l.type)}</b></span>${l.city?`<span>${esc(l.city)}</span>`:""}<span><b>${money(l.price)}</b></span>${l.size?`<span>${esc(l.size)}</span>`:""}${l.zoning?`<span>${esc(l.zoning)}</span>`:""}</div>
+    <div class="meta">${dealOf(l)!=="sale"?`<span class="deal-tag">${dealOf(l)==="lease"?"For lease":"Sale or lease"}</span>`:""}<span><b>${esc(l.type)}</b></span>${l.city?`<span>${esc(l.city)}</span>`:""}${dealOf(l)!=="lease"?`<span><b>${money(l.price)}</b></span>`:""}${dealOf(l)!=="sale"&&rentLabel(l)?`<span>Rent <b>${esc(rentLabel(l))}</b></span>`:""}${l.space?`<span>Available ${esc(l.space)}</span>`:""}${l.size?`<span>${esc(l.size)}</span>`:""}${l.zoning?`<span>${esc(l.zoning)}</span>`:""}</div>
     ${l.market?`<div class="meta"><span><b style="color:${/^Off/.test(l.market)?"var(--crimson)":"var(--ok)"}">${esc(l.market)}</b></span></div>`:""}
     ${ownerBox(l)}
     ${l.highlights?`<p>${esc(l.highlights)}</p>`:""}
-    <div class="actions">${link?`<a class="btn primary" href="${esc(link)}" target="_blank" rel="noopener">View listing</a>`:canWrite&&db?`<button class="btn" data-edit="${esc(l.id)}" data-focus="link">Add listing link</button>`:""}${l.omUrl?`${downloads?`<button class="btn primary" data-dl="${esc(l.omUrl)}" data-name="${esc(l.omFile||"OM.pdf")}">Download OM${/unbranded/i.test(l.omFile||"")?" (unbranded)":""}</button>`:""}<a class="btn" href="${esc(l.omUrl)}" target="_blank" rel="noopener">View OM</a>`:""}${canWrite&&db?`<button class="btn" data-edit="${esc(l.id)}">Edit</button>`:""}${l.photo&&canWrite&&db&&assets?`<button class="btn" data-photo="${esc(l.id)}">Change photo</button>`:""}${sample?`<button class="btn" data-matchfor="${esc(l.id)}">Check a buyer</button>`:""}${fitsLink(l)}</div></article>`;
+    <div class="actions">${link?`<a class="btn primary" href="${esc(link)}" target="_blank" rel="noopener">View listing</a>`:canWrite&&db?`<button class="btn" data-edit="${esc(l.id)}" data-focus="link">Add listing link</button>`:""}${l.omUrl?`${downloads?`<button class="btn primary" data-dl="${esc(l.omUrl)}" data-name="${esc(l.omFile||"OM.pdf")}">Download OM${/unbranded/i.test(l.omFile||"")?" (unbranded)":""}</button>`:""}<a class="btn" href="${esc(l.omUrl)}" target="_blank" rel="noopener">View OM</a>`:""}${canWrite&&db?`<button class="btn" data-edit="${esc(l.id)}">Edit</button>`:""}${l.photo&&canWrite&&db&&assets?`<button class="btn" data-photo="${esc(l.id)}">Change photo</button>`:""}${sample?`<button class="btn" data-matchfor="${esc(l.id)}">${dealOf(l)==="lease"?"Check a tenant":"Check a buyer"}</button>`:""}${fitsLink(l)}</div></article>`;
 }
 function watchRow(w){
   return `<article class="row s-passed">
@@ -1019,13 +1106,17 @@ function intakeView(){
     const r=review.f;
     const fld=(k,label,wide)=>`<label class="${wide?"wide":""}">${label}${k==="highlights"?`<textarea data-k="${k}" rows="3">${esc(r[k])}</textarea>`:`<input data-k="${k}" value="${esc(r[k])}">`}</label>`;
     h+=`<div class="review"><h3>Check the details, then add it</h3>
-      <div class="fields">${fld("address","Address")}${fld("city","City")}${fld("type","Property type")}${fld("price","Asking price")}${fld("size","Size")}${fld("zoning","Zoning")}${fld("cap","Cap rate / NOI")}
+      <div class="fields">${fld("address","Address")}${fld("city","City")}${fld("type","Property type")}
+      <label>For sale or lease<select data-k="deal">${DEALS.map(([v,t])=>`<option value="${v}" ${(r.deal||"sale")===v?"selected":""}>${t}</option>`).join("")}</select></label>
+      ${fld("price","Asking price (sale)")}${fld("rent","Asking rent (e.g. $28/SF/yr or $4,500/mo)")}${fld("leaseType","Lease type (NNN, gross…)")}${fld("space","Space available for lease")}
+      ${(()=>{const m=rentMonthlyOf(r.rent,r.space||r.size);return r.deal!=="sale"&&r.rent?`<label>Monthly rent<input value="${esc(m?"$"+m.toLocaleString("en-US")+"/mo":"Add the SF to work it out")}" readonly tabindex="-1"></label>`:""})()}
+      ${fld("size","Size")}${fld("zoning","Zoning")}${fld("cap","Cap rate / NOI")}
       <label>Market<select data-k="market">${["On market (another broker)","Off-market (private)","On market (giovannivasquez.com)"].map(o=>`<option ${r.market===o?"selected":""}>${o}</option>`).join("")}</select></label>
       ${fld("highlights","Highlights",true)}</div>
       <div class="progress">Unbranded copy: <span data-job="${esc(review.id)}">${esc((S.intake.find(x=>x.id===review.id)||{}).unbrandedUrl?"ready in the OM Library":(jobs[review.id]||"working…"))}</span></div>
-      <div class="actions"><button class="btn primary" id="om-add">Add to inventory and match buyers</button><button class="btn" id="om-cancel">Cancel</button></div></div>`;
+      <div class="actions"><button class="btn primary" id="om-add">${r.deal==="lease"?"Add to inventory and match tenants":r.deal==="both"?"Add to inventory and match buyers and tenants":"Add to inventory and match buyers"}</button><button class="btn" id="om-cancel">Cancel</button></div></div>`;
   } else {
-    h+=`<div class="drop" id="drop" tabindex="0" role="button" aria-label="Drop an OM PDF or click to choose one"><strong>Drop an OM here</strong><small>PDF up to 20 MB. Claude reads it, fills in the listing, matches it against every buyer box on the desk, and writes the buyer emails as drafts in your Gmail right away, ready for you to review and send. It needs an asking price to match. It also makes a copy with the listing broker's name, logo, photos and contact info taken off, saved in the OM Library for you to download.</small><span class="btn primary">Choose a PDF</span></div>`;
+    h+=`<div class="drop" id="drop" tabindex="0" role="button" aria-label="Drop an OM PDF or click to choose one"><strong>Drop an OM or a lease flyer here</strong><small>PDF up to 20 MB, for sale or for lease (space, yard or land). Claude reads it, fills in the listing, matches it against every buyer box on the desk (buyers for a sale, tenants for a lease), and writes the emails as drafts in your Gmail right away, ready for you to review and send. It needs an asking price (sale) or asking rent (lease) to match. It also makes a copy with the listing broker's name, logo, photos and contact info taken off, saved in the OM Library for you to download.</small><span class="btn primary">Choose a PDF</span></div>`;
   }
   const rows=S.intake.slice().sort((a,b)=>String(b.at||"").localeCompare(String(a.at||"")));
   h+=rows.length?rows.map(intakeRow).join(""):`<div class="empty"><strong>No OMs dropped yet</strong>Each OM you drop shows here with how many buyers it matched.</div>`;
@@ -1065,10 +1156,11 @@ async function handleFile(file){
   }catch(e){busy="";render();toast(e&&e.code==="too_large"?"That PDF is over 20 MB":"Upload failed. Try again in a moment.")}
 }
 async function omFields(text){
-    const f={address:"",city:"",type:"",price:"",size:"",zoning:"",cap:"",market:"On market (another broker)",highlights:""};
+    const f={address:"",city:"",type:"",deal:"sale",price:"",rent:"",leaseType:"",space:"",size:"",zoning:"",cap:"",market:"On market (another broker)",highlights:""};
     if(sample&&text&&text.length>200){
-      try{const j=await sample.json(`You read commercial real estate Offering Memorandums for a Miami broker. From the OM text below, return ONLY a JSON object with these string fields: address (street address), city (city and state), type (e.g. "Grocery-anchored shopping center", "Industrial outdoor storage", "Multifamily 24 units"), price (asking price like "$7,500,000", or "" if not stated), size (building SF and land acres, using +/- for approximate, e.g. "12,059 +/- SF on 1.59 +/- ac"), zoning, cap (cap rate and/or NOI if stated), highlights (3-5 short facts separated by "; "). Use "" for anything not in the text. Do not invent.\n\nOM TEXT:\n${text.slice(0,30000)}`,{modelTier:"default"});
+      try{const j=await sample.json(`You read commercial real estate Offering Memorandums for a Miami broker. The file may be a sale OM or a FOR LEASE flyer (retail/office/industrial space, a yard, or land for lease). From the text below, return ONLY a JSON object with these string fields: address (street address), city (city and state), type (e.g. "Grocery-anchored shopping center", "Industrial outdoor storage", "Multifamily 24 units", "Retail space", "Land"), deal ("sale" if it is offered for sale, "lease" if the space or land is offered for lease or rent, "both" if offered for sale or lease; a sale of a property that HAS tenants or a net lease is still "sale"), price (sale asking price like "$7,500,000", or "" if not for sale or not stated), rent (asking rent exactly as written, e.g. "$28/SF/yr", "$4,500/mo", "$12,000/month"; "" if not for lease or not stated), leaseType ("NNN", "Gross", "Modified gross" or "" if not stated; add NNN/CAM charges if stated, e.g. "NNN ($9/SF CAM)"), space (the available space for lease, e.g. "1,500 +/- SF" or "2 +/- ac"; list several suites like "Suite 101: 1,200 +/- SF at $30/SF/yr; Suite 104: 2,400 +/- SF at $28/SF/yr"), size (building SF and land acres, using +/- for approximate, e.g. "12,059 +/- SF on 1.59 +/- ac"), zoning, cap (cap rate and/or NOI if stated), highlights (3-5 short facts separated by "; "). Use "" for anything not in the text. Do not invent.\n\nOM TEXT:\n${text.slice(0,30000)}`,{modelTier:"default"});
         if(j&&typeof j==="object") for(const k of Object.keys(f)) if(typeof j[k]==="string"&&k!=="market") f[k]=j[k];
+        if(!["sale","lease","both"].includes(f.deal)) f.deal=f.rent&&!f.price?"lease":"sale";
       }catch(e){}
     }
     return f;
@@ -1090,7 +1182,8 @@ async function rematchIntake(id){
   const it=S.intake.find(x=>x.id===id); if(!it||review) return;
   const l=S.listings.find(x=>x.id===it.listingId); if(!l){toast("Its listing isn't in Inventory anymore");return}
   intakeBusy=id;
-  review={id,f:{address:l.address||it.address||"",city:l.city||"",type:l.type||"",price:l.price!=null?String(l.price):"",size:l.size||"",zoning:l.zoning||"",cap:"",market:l.market||"On market (another broker)",highlights:l.highlights||""}};
+  const dl=dealOf(l);
+  review={id,f:{address:l.address||it.address||"",city:l.city||"",type:l.type||"",deal:dl,price:typeof l.price==="number"?String(l.price):dl==="sale"&&l.price!=null?String(l.price):"",rent:rentOf(l),leaseType:l.leaseType||"",space:l.space||"",size:l.size||"",zoning:l.zoning||"",cap:"",market:l.market||"On market (another broker)",highlights:l.highlights||""}};
   try{await addReviewed()}finally{intakeBusy="";render()}
 }
 async function addReviewed(){
@@ -1099,7 +1192,10 @@ async function addReviewed(){
   if(!r.f.address){toast("Add the address first");return}
   const lid=slug(r.f.address);
   const priceNum=Number(String(r.f.price).replace(/[^0-9.]/g,""));
-  const listing={address:r.f.address,city:r.f.city,type:r.f.type,price:priceNum&&/\d/.test(r.f.price)&&!/mo|sf|yr/i.test(r.f.price)?priceNum:r.f.price,size:r.f.size,zoning:r.f.zoning,status:"active",market:r.f.market,highlights:[r.f.cap,r.f.highlights].filter(Boolean).join("; "),om:r.id};
+  const deal=["sale","lease","both"].includes(r.f.deal)?r.f.deal:"sale";
+  const salePrice=deal!=="lease"&&priceNum&&/\d/.test(r.f.price)&&!/mo|sf|yr|month/i.test(r.f.price)?priceNum:"";
+  const listing={address:r.f.address,city:r.f.city,type:r.f.type,deal,price:deal==="lease"?"":(salePrice||r.f.price),size:r.f.size,zoning:r.f.zoning,status:"active",market:r.f.market,highlights:[r.f.cap,r.f.highlights].filter(Boolean).join("; "),om:r.id};
+  if(deal!=="sale"){listing.rent=r.f.rent||"";listing.leaseType=r.f.leaseType||"";listing.space=r.f.space||"";leaseNormalize(listing)}
   review=null; busy="Adding to inventory…"; render();
   try{
     /* Same building already on the desk (even if the address is spelled differently, e.g. "Court" vs "Ct")?
@@ -1111,19 +1207,24 @@ async function addReviewed(){
     let made=0, drafted=[], held=[], status="nomatch", note="Added to inventory. Matching couldn't run here; tap Match again now.";
     const created=[], skippedPass=[];
     /* Giovanni's rule: never pitch a property to buyers until it has a set asking price (and an OM, which this drop is). */
-    const priced=typeof listing.price==="number"&&listing.price>0;
+    /* For lease: the same rule with the asking rent in place of the price. */
+    const hasRent=!!(listing.rentMonthly||/\d/.test(listing.rent||""));
+    const priced=deal==="sale"?typeof listing.price==="number"&&listing.price>0:deal==="lease"?hasRent:(typeof listing.price==="number"&&listing.price>0)||hasRent;
+    const who=deal==="lease"?"tenant":deal==="both"?"buyer and tenant":"buyer";
     if(!priced){
-      status="needsprice"; note="No asking price yet, so no buyers were matched. Add the price on the listing in Inventory, then tap Match again now.";
+      status="needsprice"; note=deal==="lease"?"No asking rent yet, so no tenants were matched. Add the rent on the listing in Inventory, then tap Match again now.":"No asking price yet, so no buyers were matched. Add the price on the listing in Inventory, then tap Match again now.";
     } else if(sample){
-      busy="Matching against "+S.buyers.filter(b=>b.status!=="inactive").length+" buyer boxes…"; render();
-      const buyers=S.buyers.filter(b=>b.status!=="inactive").map(b=>({id:b.id,name:b.name,assets:b.assets,markets:b.markets,size:b.size,price:b.price,returns:b.returns,avoid:b.avoid,notes:String(b.notes||"").slice(0,240)}));
+      const pool=S.buyers.filter(b=>b.status!=="inactive"&&dealFits(b,listing));
+      busy="Matching against "+pool.length+" "+who+" boxes…"; render();
+      const buyers=pool.map(b=>({id:b.id,name:b.name,wants:wantsOf(b),assets:b.assets,markets:b.markets,size:b.size,price:b.price,rentBudget:b.rentBudget||undefined,returns:b.returns,avoid:b.avoid,notes:String(b.notes||"").slice(0,240)}));
       try{
-        const out=await sample.json(`You are the matchmaker for a Miami commercial real estate broker. Compare this NEW LISTING against each BUYER's buy box. Return ONLY a JSON array (best first, at most 12) of strong matches: [{"buyerId":"...","why":"one sentence citing the buyer's own stated criteria"}]. A strong match fits the buyer's asset type, market and price/size range and avoids everything in "avoid". Skip buyers whose box is empty or unclear, and skip anything residential single-family or condo. Never list a buyer whose capacity to buy this deal is unproven or doubtful.\n\n${CAPACITY_RULE}\n\nReturn [] if none.\n\nNEW LISTING:\n${JSON.stringify(listing)}\n\nBUYERS:\n${JSON.stringify(buyers)}`,{modelTier:"complex"});
+        const out=buyers.length?await sample.json(`You are the matchmaker for a Miami commercial real estate broker. Compare this NEW LISTING against each BUYER's box (a buyer's buy box, or a tenant's space requirements). Return ONLY a JSON array (best first, at most 12) of strong matches: [{"buyerId":"...","why":"one sentence citing the buyer's own stated criteria"}]. A strong match fits the buyer's asset type (for a tenant: the use and space type), market and price/size range (for a tenant: space needed and rent budget) and avoids everything in "avoid". Skip buyers whose box is empty or unclear, and skip anything residential single-family or condo. Never list a buyer whose capacity to buy (or, for a lease, to carry the rent) is unproven or doubtful.\n\n${LEASE_RULE}\n\n${CAPACITY_RULE}\n\nReturn [] if none.\n\nNEW LISTING:\n${JSON.stringify({...listing,monthlyRent:listing.rentMonthly||undefined})}\n\nBUYERS:\n${JSON.stringify(buyers)}`,{modelTier:"complex"}):[];
         const arr=Array.isArray(out)?out:[];
         const ids=new Set(S.buyers.map(b=>b.id));
         for(const m of arr.slice(0,12)){
           if(!m||!ids.has(m.buyerId)) continue;
           const b=S.buyers.find(x=>x.id===m.buyerId);
+          if(!dealFits(b,listing)) continue;
           if(passedOn(b,r.f.address)){skippedPass.push(b.name);continue}
           const mid="om-"+lid.slice(0,40)+"-"+m.buyerId;
           if(S.matches.some(x=>x.id===mid||(x.buyer===b.name&&streetKey(x.listing)===streetKey(r.f.address)))) continue; /* already matched before */
@@ -1133,7 +1234,7 @@ async function addReviewed(){
           created.push({id:mid,m:doc,b});
           made++;
         }
-        note=(made?`${made} buyer${made>1?"s":""} matched.`:`No strong buyer fit among ${buyers.length} buyer boxes. Tap Match again now after you add buyers; the Inbox Reader also re-checks it each morning.`)+(skippedPass.length?` Skipped ${skippedPass.length} who already passed on it (${skippedPass.join(", ")}).`:"");
+        note=(made?`${made} ${who}${made>1?"s":""} matched.`:`No strong ${who} fit among ${buyers.length} ${who} boxes.${deal!=="sale"?" Tenants are the buyers whose box says they lease space; mark them that way in the Buyers tab.":""} Tap Match again now after you add more; the Inbox Reader also re-checks it each morning.`)+(skippedPass.length?` Skipped ${skippedPass.length} who already passed on it (${skippedPass.join(", ")}).`:"");
         status=made?"matched":"nomatch";
       }catch(e){status="nomatch";note="Added to inventory, but matching didn't finish. Tap Match again now.";}
     }
@@ -1154,7 +1255,7 @@ async function addReviewed(){
       if(held.length) note+=` Not drafted: ${held.join("; ")}.`;
     }
     await db.doc("intake/"+r.id).update({address:r.f.address,listingId:docId,status,matchCount:made,note});
-    busy=""; render(); toast(drafted.length?`${drafted.length} drafts ready in Gmail`:made?`${made} buyers matched`:"Added to inventory");
+    busy=""; render(); toast(drafted.length?`${drafted.length} drafts ready in Gmail`:made?`${made} ${who}s matched`:"Added to inventory");
   }catch(e){busy="";render();toast("Couldn't save. Try again in a moment.")}
 }
 
@@ -1987,6 +2088,8 @@ $("list").addEventListener("click",e=>{
   const rm=e.target.closest("[data-omb-rmatt]"); if(rm&&OMB.open){e.preventDefault();const b=S.ombuild.find(x=>x.id===OMB.open);const list=ombAtt(OMB.open);const f=ombReadForm(b||{});if(b){b.answers={...(b.answers||{}),...f.answers};b.extra=f.extra}list.splice(Number(rm.dataset.ombRmatt),1);db.doc("ombuild/"+OMB.open).update({answerFiles:list,answers:b&&b.answers||{},extra:b&&b.extra||""}).catch(()=>{});render();return}
   const lk=e.target.closest("[data-omb-lookup]"); if(lk){ombResearchOpen(lk.dataset.ombLookup);return}
 });
+/* the review card re-draws when sale/lease, the rent or the space changes, so the monthly rent and the button stay right */
+$("list").addEventListener("change",e=>{const k=e.target&&e.target.dataset&&e.target.dataset.k;if(review&&["deal","rent","space","size"].includes(k))render()});
 $("omfile").addEventListener("change",e=>{const f=e.target.files&&e.target.files[0];e.target.value="";handleFile(f)});
 $("list").addEventListener("dragover",e=>{const d=e.target.closest("#drop");if(d){e.preventDefault();d.classList.add("over")}});
 $("list").addEventListener("dragleave",e=>{const d=e.target.closest("#drop");if(d)d.classList.remove("over")});
@@ -2105,11 +2208,12 @@ function catOf(l){
   if(/land|development|site|\blot\b/.test(t)) return "land";
   return "other";
 }
-const isLease=l=>(/\blease\b/i.test(String(l.type||"")+" "+String(l.market||""))&&!/net lease|nnn/i.test(String(l.type||"")))||/\/\s*(mo|yr)|per (month|year)/i.test(String(l.price||""));
+function isLease(l){return dealOf(l)!=="sale"}
+const isSale=l=>dealOf(l)!=="lease";
 const isOffMkt=l=>/^off/i.test(String(l.market||""));
 function priceNum(l){
   if(typeof l.price==="number") return l.price;
-  if(isLease(l)) return null;
+  if(dealOf(l)==="lease") return null;
   const s=String(l.price||""); if(!/\d/.test(s)) return null;
   const n=Number(s.replace(/[^0-9.]/g,"")); if(!n) return null;
   return /m\b|million/i.test(s)&&n<10000?n*1e6:n;
@@ -2123,7 +2227,7 @@ function invApply(rows){
     if(INV.st==="open"&&st==="closed") return false;
     if(!["open","all"].includes(INV.st)&&st!==(INV.st==="soon"?"coming soon":INV.st)) return false;
     if(INV.cats.length&&!INV.cats.includes(catOf(l))) return false;
-    if(INV.deal==="sale"&&isLease(l)) return false;
+    if(INV.deal==="sale"&&!isSale(l)) return false;
     if(INV.deal==="lease"&&!isLease(l)) return false;
     if(INV.mkt==="off"&&!isOffMkt(l)) return false;
     if(INV.mkt==="on"&&isOffMkt(l)) return false;
@@ -2347,18 +2451,18 @@ async function runAsk(){
   try{
     plan=await sample.json(`You turn a Miami commercial real estate broker's spoken or typed command (English or Spanish, possibly messy dictation) into ONE action for his Deal Desk. Today is ${new Date().toDateString()}. Return ONLY JSON:
 {"action":"add"|"edit"|"search"|"match"|"buyer"|"unclear","say":"one short plain sentence restating what you understood",
- "add":{"address":"","city":"","type":"","price":"","size":"","zoning":"","market":"","status":"active","highlights":""},
+ "add":{"address":"","city":"","type":"","deal":"sale","price":"","rent":"","leaseType":"","space":"","size":"","zoning":"","market":"","status":"active","highlights":""},
  "edit":{"listingId":"","changes":{}},
  "search":{"text":"","cats":[],"deal":"any","market":"any","status":"open","min":null,"max":null,"om":false,"place":""},
  "match":{"buyerId":"","listingId":"","buyerHeard":"","listingHeard":""},
- "buyer":{"buyerId":"","name":"","contact":"","email":"","phone":"","assets":"","markets":"","price":"","size":"","returns":"","avoid":"","notes":""},
+ "buyer":{"buyerId":"","name":"","contact":"","email":"","phone":"","wants":"","assets":"","markets":"","price":"","rentBudget":"","size":"","returns":"","avoid":"","notes":""},
  "question":""}
 Rules:
-- add = a NEW property for inventory. Fill only what he said; "" for the rest. price: for sale write plain digits ("3200000"); for lease keep it like "$25,000/mo". Sizes use +/- ("12,000 +/- SF", "1.5 +/- ac"). market is one of "Off-market (private)", "On market (another broker)", "On market (giovannivasquez.com)" or "".
-- edit = change an EXISTING property. listingId must be an id from INVENTORY (match his words to the address, nickname or city). changes may only use keys address, city, type, price, size, zoning, market, status, highlights, written like add. "under contract" means status "pending"; "sold" or "closed" means "closed"; "back on" means "active".
+- add = a NEW property for inventory. Fill only what he said; "" for the rest. deal = "sale", "lease" (space, yard or land for lease or rent) or "both" (for sale or lease). price: the sale price in plain digits ("3200000"), "" when it's only for lease. rent: the asking rent as he said it ("$25,000/mo", "$28/SF/yr"); leaseType "NNN", "Gross" etc.; space = the space available for lease. Sizes use +/- ("12,000 +/- SF", "1.5 +/- ac"). market is one of "Off-market (private)", "On market (another broker)", "On market (giovannivasquez.com)" or "".
+- edit = change an EXISTING property. listingId must be an id from INVENTORY (match his words to the address, nickname or city). changes may only use keys address, city, type, deal, price, rent, leaseType, space, size, zoning, market, status, highlights, written like add. "under contract" means status "pending"; "sold" or "closed" means "closed"; "back on" means "active".
 - search = find or filter inventory. cats only from [retail, industrial, land, multifamily, netlease, other] (USPS and NNN are netlease; IOS, yards and warehouses are industrial; development sites are land). deal "sale"|"lease"|"any"; market "on"|"off"|"any"; status "open"|"active"|"pending"|"closed"|"all"; min and max are dollars as numbers or null; om true only if he asks for ones with an OM; place = a city or area he named; text = any address or name words left over.
 - match = check whether a buyer fits a property ("match X with Y", "is X a fit for Y", "would X like Y"). buyerId from BUYERS, listingId from INVENTORY. If unsure which one, leave the id "" and put what you heard in buyerHeard / listingHeard. If he asks which buyers fit a property, or to check it against all buyers ("who fits Tower Center", "check all buyers for X"), set buyerId to "*".
-- buyer = add a NEW buyer or update an EXISTING buyer's buy box ("add buyer…", "new buyer…", "ABC Capital now wants industrial too"). For an existing buyer put its id from BUYERS in buyerId and fill only what changes; for a new one leave buyerId "". name = company (or the person's name if no company); contact = the person; assets = property types; markets = areas; price = price range as he said it; size = SF/units/acres; returns = cap rate or yield; avoid = what they don't want.
+- buyer = add a NEW buyer or update an EXISTING buyer's buy box ("add buyer…", "new buyer…", "ABC Capital now wants industrial too"). For an existing buyer put its id from BUYERS in buyerId and fill only what changes; for a new one leave buyerId "". name = company (or the person's name if no company); contact = the person; assets = property types; markets = areas; wants = "buy", "lease" (a tenant looking for space to rent) or "both", "" if not said; price = price range to buy as he said it; rentBudget = what a tenant can pay in rent as he said it; size = SF/units/acres (for a tenant, the space they need); returns = cap rate or yield; avoid = what they don't want.
 - unclear = you can't tell; ask one short question in "question".
 Include only the object for the chosen action.
 
@@ -2383,31 +2487,32 @@ BUYERS: ${JSON.stringify(buyers)}`,{modelTier:"default",signal:askCtl.signal});
 }
 
 /* Add */
-const FIELDS=[["address","Address"],["city","City"],["type","Property type"],["price","Asking price"],["size","Size"],["zoning","Zoning"],["status","Status"],["market","Market"],["commission","Buyer's broker commission"],["commissionNote","Commission note (e.g. 2% co-broke, Pat McBride Oct 22)",true],["link","Listing link (Crexi, LoopNet, website)",true],["highlights","Highlights",true]];
+const FIELDS=[["address","Address"],["city","City"],["type","Property type"],["deal","For sale or lease"],["price","Asking price (sale)"],["rent","Asking rent (e.g. $28/SF/yr or $4,500/mo)"],["leaseType","Lease type (NNN, gross…)"],["space","Space available for lease"],["size","Size"],["zoning","Zoning"],["status","Status"],["market","Market"],["commission","Buyer's broker commission"],["commissionNote","Commission note (e.g. 2% co-broke, Pat McBride Oct 22)",true],["link","Listing link (Crexi, LoopNet, website)",true],["highlights","Highlights",true]];
 const MARKETS=["Off-market (private)","On market (another broker)","On market (giovannivasquez.com)"];
 function fieldHtml(k,label,val,wide){
   if(k==="market") return `<label>${label}<select data-f="market">${["",...MARKETS].map(o=>`<option value="${esc(o)}" ${val===o?"selected":""}>${o||"Not set"}</option>`).join("")}${val&&!MARKETS.includes(val)?`<option selected>${esc(val)}</option>`:""}</select></label>`;
+  if(k==="deal") return `<label>${label}<select data-f="deal">${DEALS.map(([v,t])=>`<option value="${v}" ${String(val||"sale")===v?"selected":""}>${t}</option>`).join("")}</select></label>`;
   if(k==="commission") return `<label>${label}<select data-f="commission">${[["","Not confirmed"],["offered","Offered"],["none","No commission"]].map(([v,t])=>`<option value="${v}" ${String(val||"")===v?"selected":""}>${t}</option>`).join("")}</select></label>`;
   if(k==="status") return `<label>${label}<select data-f="status">${["active","pending","closed"].map(o=>`<option ${String(val||"active")===o?"selected":""}>${o}</option>`).join("")}</select></label>`;
   if(k==="highlights") return `<label class="wide">${label}<textarea data-f="highlights" rows="3">${esc(val)}</textarea></label>`;
   return `<label class="${wide?"wide":""}">${label}<input data-f="${k}" value="${esc(val)}"></label>`;
 }
 function readFields(){const o={};askOut.querySelectorAll("[data-f]").forEach(el=>o[el.dataset.f]=el.value.trim());return o}
-function cleanPrice(v){const s=String(v??"").trim(); if(!s) return ""; if(/\/\s*(mo|yr)|month|year|sf/i.test(s)) return s; const n=priceNum({price:s}); return n||s}
+function cleanPrice(v){const s=String(v??"").trim(); if(!s) return ""; if(/\/\s*(mo|yr)|month|year|sf/i.test(s)) return s; const n=priceNum({price:s,deal:"sale"}); return n||s}
 function showAdd(f,say){
   if(!canWrite||!db){fail("View only","You can search and check matches, but only the desk's editor can add properties.");return}
   pending={kind:"add"};
   const vals={...f,status:f.status||"active"};
   show(`<div class="card"><h3>Add to inventory</h3>${say?`<p>${esc(say)}</p>`:""}
     <div class="fields">${FIELDS.map(([k,l,w])=>fieldHtml(k,l,vals[k]??"",w)).join("")}</div>
-    <p>Buyers get matched once the property has an asking price and you drop its OM.</p>
+    <p>Buyers get matched once the property has an asking price and you drop its OM. For a lease, tenants get matched once it has an asking rent and you drop its flyer.</p>
     <div class="actions"><button class="btn primary" type="button" data-ask="save-add">Add property</button><button class="btn" type="button" data-ask="close">Cancel</button></div></div>`);
 }
 async function saveAdd(btn){
   const f=readFields(); if(!f.address){toast("Add the address first");return}
   const id=slug(f.address), exists=S.listings.find(l=>l.id===id||fold(l.address)===fold(f.address))||sameProperty(f.address);
   if(exists&&!btn.dataset.confirm){btn.dataset.confirm="1";btn.textContent="Already on the desk. Update it instead";toast(`${exists.address} is already in inventory`);return}
-  const doc={...f,price:cleanPrice(f.price),status:f.status||"active",source:"Ask the desk",added:new Date().toISOString()};
+  const doc=leaseNormalize({...f,price:cleanPrice(f.price),status:f.status||"active",source:"Ask the desk",added:new Date().toISOString()},exists||null);
   btn.disabled=true;
   try{
     if(exists) await db.doc("listings/"+exists.id).update(Object.fromEntries(Object.entries(doc).filter(([k,v])=>v!==""&&k!=="added")));
@@ -2434,7 +2539,7 @@ function showEdit(ed,say){
 function openEdit(l){
   pending={kind:"edit",id:l.id};
   show(`<div class="card"><h3>Edit ${esc(l.address)}</h3>
-    <div class="fields">${FIELDS.map(([k,lab,w])=>fieldHtml(k,lab,k==="price"&&typeof l.price==="number"?"$"+l.price.toLocaleString("en-US"):(l[k]??""),w)).join("")}</div>
+    <div class="fields">${FIELDS.map(([k,lab,w])=>fieldHtml(k,lab,k==="price"&&typeof l.price==="number"?"$"+l.price.toLocaleString("en-US"):k==="deal"?dealOf(l):k==="rent"?rentOf(l):(l[k]??""),w)).join("")}</div>
     <div class="actions"><button class="btn primary" type="button" data-ask="save-edit">Save changes</button><button class="btn" type="button" data-ask="close">Cancel</button></div></div>`);
   $("ask-title").scrollIntoView({behavior:"smooth",block:"start"});
 }
@@ -2443,6 +2548,9 @@ async function saveEdit(btn){
   const f=readFields(), up={};
   for(const [k,v] of Object.entries(f)){const nv=k==="price"?cleanPrice(v):v; if(String(nv)!==String(l[k]??"")) up[k]=nv}
   if(!Object.keys(up).length){show("");toast("Nothing changed");return}
+  if(up.deal==="sale"&&!("price" in up)&&typeof l.price==="string"&&/\/\s*(mo|yr)|month/i.test(l.price)) up.price="";
+  if(up.deal==="lease"&&typeof l.price==="number"&&!("price" in up)) up.price="";
+  if(["deal","rent","space","size","price","leaseType"].some(k=>k in up)) leaseNormalize(up,l);
   up.edited=new Date().toISOString();
   btn.disabled=true;
   try{await db.doc("listings/"+l.id).update(up); show(""); setAsk(""); toast("Saved");}
@@ -2496,21 +2604,25 @@ function gateFor(l){
   /* Giovanni's rule: a property is pitched to buyers only once it has a set asking price and an OM. */
   if((l.status||"active")==="closed") return "This property is closed.";
   if(l.status==="coming soon") return "Coming soon: still waiting on "+(l.waitingOn||"the price and OM")+", so it can't be pitched yet.";
-  const p=priceNum(l), lease=isLease(l);
-  if(!p&&!lease) return "No set asking price yet, so it can't be pitched.";
-  if(!hasOM(l)) return "No OM on the desk yet. Drop the OM first, then it can be pitched.";
+  const d=dealOf(l), p=priceNum(l), rent=monthlyOf(l)||/\d/.test(rentOf(l));
+  if(d==="lease"&&!rent) return "No asking rent yet, so the space can't be offered.";
+  if(d==="sale"&&!p) return "No set asking price yet, so it can't be pitched.";
+  if(d==="both"&&!p&&!rent) return "No asking price or rent yet, so it can't be pitched.";
+  if(!hasOM(l)) return d==="lease"?"No flyer on the desk yet. Drop the lease flyer first, then it can be offered.":"No OM on the desk yet. Drop the OM first, then it can be pitched.";
   return "";
 }
 async function runMatch(b,l){
   pending={kind:"match",b,l};
   thinking(`Checking ${b.name} against ${l.address}…`);
-  const buyer={name:b.name,company:b.company,assets:b.assets,markets:b.markets,size:b.size,price:b.price,returns:b.returns,avoid:b.avoid,offMarket:b.offMarket,notes:String(b.notes||"").slice(0,600)};
-  const listing={address:l.address,city:l.city,type:l.type,price:l.price,size:l.size,zoning:l.zoning,market:l.market,status:l.status,highlights:String(l.highlights||"").slice(0,600)};
+  const buyer={name:b.name,company:b.company,wants:wantsOf(b),assets:b.assets,markets:b.markets,size:b.size,price:b.price,rentBudget:b.rentBudget||undefined,returns:b.returns,avoid:b.avoid,offMarket:b.offMarket,notes:String(b.notes||"").slice(0,600)};
+  const listing=slimListing(l,600);
   let v;
   try{
     v=await sample.json(`You are the matchmaker for a Miami commercial real estate broker. Decide whether this PROPERTY fits this BUYER's own stated buy box. Judge only from what is written; never assume criteria the buyer did not state. Return ONLY JSON:
-{"verdict":"strong"|"possible"|"no","score":0-100,"headline":"one short sentence verdict","checks":[{"label":"Asset type"|"Market"|"Price"|"Size"|"Capacity"|"Returns"|"Avoid list"|"Off-market","ok":true|false|null,"note":"short reason citing the buyer's words and the property's facts"}],"why":"one sentence for the match record citing the buyer's criteria"}
-Use ok:null when the buyer's box says nothing about that point or the property data is missing. Include only checks that apply (3 to 7), and always include a "Capacity" check: ok:true only when something in the box shows they can buy at this price and scale, ok:null when nothing shows it either way, ok:false when it looks beyond them. "strong" = fits asset type and market, capacity is shown, and nothing contradicts price/size/avoid. "no" = any hard conflict (wrong asset type, outside their markets, price clearly outside range, on their avoid list, clearly beyond their capacity).
+{"verdict":"strong"|"possible"|"no","score":0-100,"headline":"one short sentence verdict","checks":[{"label":"Sale or lease"|"Asset type"|"Market"|"Price"|"Rent"|"Size"|"Capacity"|"Returns"|"Avoid list"|"Off-market","ok":true|false|null,"note":"short reason citing the buyer's words and the property's facts"}],"why":"one sentence for the match record citing the buyer's criteria"}
+Use ok:null when the buyer's box says nothing about that point or the property data is missing. Include only checks that apply (3 to 7), and always include a "Capacity" check: ok:true only when something in the box shows they can buy at this price and scale, ok:null when nothing shows it either way, ok:false when it looks beyond them. "strong" = fits asset type and market, capacity is shown, and nothing contradicts price/size/avoid. "no" = any hard conflict (wrong asset type, outside their markets, price clearly outside range, on their avoid list, clearly beyond their capacity, or the property is for sale only and they only lease, or for lease only and they only buy). For a property for lease or for sale or lease, always include a "Sale or lease" check, and use "Rent" (the monthly rent against their rent budget) in place of "Price" when judging them as a tenant.
+
+${LEASE_RULE}
 
 ${CAPACITY_RULE}
 
@@ -2548,13 +2660,13 @@ PROPERTY: ${JSON.stringify(listing)}`,{modelTier:"complex",signal:(askCtl=new Ab
 /* Check one property against every active buyer: quick screen in batches, ranked, tap any row for the full check. */
 let lastAll=null;
 async function runMatchAll(l){
-  const buyers=activeBuyers();
-  if(!buyers.length){toast("No active buyers on the desk");return}
+  const buyers=activeBuyers().filter(b=>dealFits(b,l));
+  if(!buyers.length){toast(dealOf(l)==="lease"?"No tenants on the desk yet. Mark a buyer as \"Leases space\" in the Buyers tab.":"No active buyers on the desk");return}
   pending={kind:"match",all:true,l};
   lastAll=null;
-  thinking(`Checking all ${buyers.length} buyers against ${l.address}…`);
-  const listing={address:l.address,city:l.city,type:l.type,price:l.price,size:l.size,zoning:l.zoning,market:l.market,status:l.status,highlights:String(l.highlights||"").slice(0,500)};
-  const slim=b=>({id:b.id,name:b.name,company:b.company,assets:b.assets,markets:b.markets,size:b.size,price:b.price,returns:b.returns,avoid:b.avoid,offMarket:b.offMarket,notes:String(b.notes||"").slice(0,250)});
+  thinking(`Checking all ${buyers.length} ${dealOf(l)==="lease"?"tenants":"buyers"} against ${l.address}…`);
+  const listing=slimListing(l,500);
+  const slim=b=>({id:b.id,name:b.name,company:b.company,wants:wantsOf(b),assets:b.assets,markets:b.markets,size:b.size,price:b.price,rentBudget:b.rentBudget||undefined,returns:b.returns,avoid:b.avoid,offMarket:b.offMarket,notes:String(b.notes||"").slice(0,250)});
   const chunks=[];for(let i=0;i<buyers.length;i+=20)chunks.push(buyers.slice(i,i+20));
   const ctl=(askCtl=new AbortController());
   let results;
@@ -2562,6 +2674,8 @@ async function runMatchAll(l){
     results=(await Promise.all(chunks.map(c=>sample.json(`You are the matchmaker for a Miami commercial real estate broker. For EACH buyer below, decide whether this PROPERTY fits that buyer's own stated buy box. Judge only from what is written; never assume criteria a buyer did not state. Return ONLY JSON:
 {"results":[{"id":"buyer id exactly as given","verdict":"strong"|"possible"|"no","score":0-100,"headline":"one short reason citing the buyer's criteria and the property's facts"}]}
 One entry per buyer, same ids. "strong" = fits asset type and market and nothing contradicts price/size/avoid. "no" = any hard conflict (wrong asset type, outside their markets, price clearly outside range, on their avoid list). "possible" = could fit but the box is vague or a point is unclear. Mention capacity in the headline whenever it is unproven or doubtful.
+
+${LEASE_RULE}
 
 ${CAPACITY_RULE}
 
@@ -2587,7 +2701,7 @@ function savedFits(l){
   const f=S.fits.find(x=>x.id===l.id||x.listingId===l.id); if(!f) return null;
   const rows=(f.rows||[]).map(r=>{const b=S.buyers.find(x=>x.id===r.id);return b?{b,verdict:r.verdict,score:r.score,headline:r.headline||""}:null}).filter(Boolean).sort((a,c)=>c.score-a.score);
   const checked=new Set((f.checked||[]).map(String));
-  const fresh=activeBuyers().filter(b=>!checked.has(String(b.id))).length;
+  const fresh=activeBuyers().filter(b=>dealFits(b,l)&&!checked.has(String(b.id))).length;
   return {l,rows,total:f.total||0,noCount:f.noFit||0,missed:0,at:f.at,saved:true,fresh};
 }
 const fitsAge=at=>{try{return new Date(at).toLocaleDateString("en-US",{month:"short",day:"numeric"})}catch(_){return""}};
@@ -2655,6 +2769,7 @@ render();
 </script>
 
 <style>
+.deal-tag{background:#14213d;color:#fff!important;border-radius:999px;padding:1px 9px;font-weight:600;font-size:12px}
 /* ---------- Scores tab ---------- */
 .sc-head{background:var(--panel);border-radius:18px;box-shadow:var(--shadow);padding:16px;display:grid;gap:12px}
 .sc-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
@@ -2804,7 +2919,8 @@ function scBulkBar(ready,all){
 function scPrompt(buyers,inv){
   return `You are the matchmaker for a Miami commercial real estate brokerage. For EACH buyer in BUYERS, score every property in INVENTORY against that buyer's OWN stated buy box: asset type, markets, price, size, returns, avoid list, off-market preference. Judge only from what is written; never assume criteria a buyer did not state.
 Scoring: 90-100 = fits asset type and market, and price/size fit with nothing contradicting. 70-89 = fits asset type and market, one point unknown. ${SC_MIN}-69 = partial fit worth a look. Wrong asset type, a market they don't buy in, a price clearly outside their range, or anything on their avoid list = below ${SC_MIN}. When a buyer's box only states an asset type and a market, cap that buyer's scores at 75.
-${CAPACITY_RULE} A property offered only for lease fits only a buyer whose box says they lease space.
+${CAPACITY_RULE}
+${LEASE_RULE}
 Return ONLY JSON {"results":[{"buyerId":"","listingId":"","score":0,"why":"one sentence citing the buyer's stated criteria and the property's facts"}]}. Include only scores of ${SC_MIN} or more, at most ${SC_PER_BUYER} per buyer, best first. Copy ids exactly. If nothing fits a buyer, leave them out.
 
 BUYERS: ${JSON.stringify(buyers)}
@@ -2819,8 +2935,8 @@ async function scRunAll(){
   const buyers=S.buyers.filter(b=>b.status!=="inactive");
   const listings=S.listings.filter(l=>(l.status||"active")!=="closed");
   if(!buyers.length||!listings.length){toast("Add buyers and properties first.");return}
-  const inv=listings.map(l=>({id:l.id,address:l.address,city:l.city,type:l.type,price:l.price,size:l.size,zoning:l.zoning,market:String(l.market||"").slice(0,70),highlights:String(l.highlights||"").slice(0,240)}));
-  const bx=buyers.map(b=>({id:b.id,name:b.name,assets:b.assets,markets:b.markets,price:b.price,size:b.size,returns:b.returns,avoid:b.avoid,offMarket:b.offMarket,notes:String(b.notes||"").slice(0,300)}));
+  const inv=listings.map(l=>({id:l.id,...slimListing(l,240),market:String(l.market||"").slice(0,70),status:undefined}));
+  const bx=buyers.map(b=>({id:b.id,name:b.name,wants:wantsOf(b),assets:b.assets,markets:b.markets,price:b.price,size:b.size,rentBudget:b.rentBudget||undefined,returns:b.returns,avoid:b.avoid,offMarket:b.offMarket,notes:String(b.notes||"").slice(0,300)}));
   const groups=[]; for(let i=0;i<bx.length;i+=SC_BATCH) groups.push(bx.slice(i,i+SC_BATCH));
   const at=new Date().toISOString(), id="run-"+at.replace(/[^0-9]/g,"").slice(0,14);
   const bIds=new Set(bx.map(b=>b.id)), lIds=new Set(inv.map(l=>l.id));
@@ -2849,6 +2965,7 @@ async function scRunAll(){
         for(const r of res){
           const s=Math.max(0,Math.min(100,Math.round(Number(r&&r.score)||0)));
           if(!r||!ids.has(r.buyerId)||!lIds.has(r.listingId)||!bIds.has(r.buyerId)||s<SC_MIN) continue;
+          {const bb=S.buyers.find(x=>x.id===r.buyerId),ll=S.listings.find(x=>x.id===r.listingId); if(bb&&ll&&!dealFits(bb,ll)) continue;}
           if((per[r.buyerId]=(per[r.buyerId]||0)+1)>SC_PER_BUYER) continue;
           if(hits.some(h=>h.b===r.buyerId&&h.l===r.listingId)) continue;
           if(SC.hidden&&SC.hidden.has(r.buyerId+"|"+r.listingId)) continue;
@@ -4186,10 +4303,11 @@ $("list").addEventListener("click",async e=>{
    Like adding a contact to your phone: tap "+ Add buyer" on the Buyers tab (or tell Ask the desk "add buyer…"),
    fill the card, tap Save. Each buyer card also has "Edit buy box". Saved buyers show up in matching right away. */
 const BFIELDS=[["name","Buyer / company *"],["contact","Contact person"],["title","Title"],["email","Email"],["phone","Phone"],
-  ["assets","Property types they buy",true],["markets","Markets / areas",true],["price","Price range"],["size","Size (SF, units, acres)"],
+  ["wants","Buys or leases?"],["assets","Property types they buy, or the space / use they need",true],["markets","Markets / areas",true],["price","Price range (to buy)"],["rentBudget","Rent budget (to lease, e.g. up to $6,000/mo)"],["size","Size (SF, units, acres) or space needed"],
   ["returns","Return target (cap rate)"],["offMarket","Off-market only?"],["avoid","Avoid",true],["notes","Notes",true],["source","Source"],["status","Status"]];
 function bField(k,label,val,wide){
   if(k==="status") return `<label>${label}<select data-f="status">${[["active","Active"],["inactive","Inactive"]].map(([v,t])=>`<option value="${v}" ${(val||"active")===v?"selected":""}>${t}</option>`).join("")}</select></label>`;
+  if(k==="wants") return `<label>${label}<select data-f="wants">${WANTS.map(([v,t])=>`<option value="${v}" ${String(val??"")===v?"selected":""}>${t}</option>`).join("")}</select></label>`;
   if(k==="offMarket") return `<label>${label}<select data-f="offMarket">${[["","Not said"],["yes","Yes, off-market only"],["no","On or off market"]].map(([v,t])=>`<option value="${v}" ${String(val??"")===v?"selected":""}>${t}</option>`).join("")}</select></label>`;
   if(wide) return `<label class="wide">${label}<textarea data-f="${k}" rows="2">${esc(val)}</textarea></label>`;
   return `<label>${label}<input data-f="${k}" value="${esc(val)}"${k==="email"?' type="email" inputmode="email"':k==="phone"?' type="tel" inputmode="tel"':""}></label>`;
@@ -4202,7 +4320,7 @@ function showBuyerForm(b,pre,say){
   pending={kind:"buyer",id:b?b.id:null};
   show(`<div class="card"><h3>${b?"Edit "+esc(b.name):"Add a buyer"}</h3>${say?`<p>${esc(say)}</p>`:""}
     <div class="fields">${BFIELDS.map(([k,l,w])=>bField(k,l,v[k],w)).join("")}</div>
-    <p>The matchmaker reads the buy box (types, markets, price, size, returns, avoid) to decide fits.</p>
+    <p>The matchmaker reads the box (types, markets, price, size, returns, avoid) to decide fits. Set "Buys or leases?" to Leases space for a tenant: they're only offered space for lease, with the monthly rent in the email.</p>
     <div class="actions"><button class="btn primary" type="button" data-ask="save-buyer">${b?"Save buyer":"Add buyer"}</button><button class="btn" type="button" data-ask="close">Cancel</button></div></div>`);
   $("ask-title").scrollIntoView({behavior:"smooth",block:"start"});
   const first=askOut.querySelector('[data-f="name"]'); if(first&&!b) setTimeout(()=>first.focus({preventScroll:true}),350);
@@ -4259,6 +4377,6 @@ async function askBlocked(code,msg){
 }
 </script>
 
-<script src="/app/inventory.js?v=2026-11-20.1"></script>
+<script src="/app/inventory.js?v=2026-12-09.lease"></script>
 <script src="/app/import.js"></script>
 </body></html>

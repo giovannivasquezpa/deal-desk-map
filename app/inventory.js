@@ -53,7 +53,7 @@
   function ensureFrame() {
     if (frame) return;
     frame = document.createElement("iframe");
-    frame.title = "Inventory map"; frame.src = "/map/?embed=1&v=2026-11-20.1"; frame.allow = "geolocation";
+    frame.title = "Inventory map"; frame.src = "/map/?embed=1&v=2026-12-09.lease"; frame.allow = "geolocation";
     pane.appendChild(frame);
   }
   function send(force) {
