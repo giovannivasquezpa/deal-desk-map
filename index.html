@@ -4189,7 +4189,8 @@ function ombFit(sl){
     let guard=0;
     const spill=x=>x&&(x.scrollHeight>x.clientHeight+1||x.scrollWidth>x.clientWidth+1);
     const over=()=>{
-      if(spill(el)||spill(el.closest(".col"))||spill(el.closest(".bd"))||spill(el.closest(".cvs>div"))) return true;
+      /* the element itself: only real spills (a display font's tall glyphs poke a pixel or two past a line-height:1 box) */
+      if(el.scrollWidth>el.clientWidth+1||el.scrollHeight>el.clientHeight+6||spill(el.closest(".col"))||spill(el.closest(".bd"))||spill(el.closest(".cvs>div"))) return true;
       const t=el.closest(".cvt"); if(!t) return false;
       const lim=sl.querySelector(".cvs")||sl.querySelector(".ft"); return t.getBoundingClientRect().bottom>lim.getBoundingClientRect().top-24;
     };
