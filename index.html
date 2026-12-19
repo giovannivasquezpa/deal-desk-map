@@ -3678,7 +3678,7 @@ const ombNear=(a,b)=>{let n=0;for(let i=0;i<a.length;i++)if(a[i]!==b[i])n++;retu
 /* The photos inside a PDF: the biggest picture on each page, skipping logos, strips and repeats. */
 async function ombPdfPhotos(doc,seen){
   const out=[];
-  for(let p=1;p<=Math.min(doc.numPages,24)&&out.length<8;p++){
+  for(let p=1;p<=Math.min(doc.numPages,40)&&out.length<16;p++){
     const page=await doc.getPage(p), base=page.getViewport({scale:1});
     const vp=page.getViewport({scale:Math.min(2.5,1600/base.width)});
     const b=await biggestPicture(page,vp); if(!b||b.frac<0.09) continue;
@@ -3727,6 +3727,47 @@ async function ombRead(file,seen,opt){
   return {kind:"File",text:"",photos:[],note:"this file type can't be read here (try PDF, photo, Word, Excel or text)"};
 }
 
+/* ---- Sorting pictures: only real photos of the property go into the OM ----
+   Pictures of financial statements, rent rolls, tables or text pages are NOT photos: they are sent to Claude
+   as pages to read, so their numbers land in the fact sheet. Maps, plans, logos and headshots are left out. */
+async function ombShrink(blob,px){
+  const img=await createImageBitmap(blob), k=Math.min(1,px/Math.max(img.width,img.height)), c=document.createElement("canvas");
+  c.width=Math.max(1,Math.round(img.width*k)); c.height=Math.max(1,Math.round(img.height*k));
+  const x=c.getContext("2d"); x.fillStyle="#fff"; x.fillRect(0,0,c.width,c.height); x.drawImage(img,0,0,c.width,c.height);
+  return await new Promise((res,rej)=>c.toBlob(b=>b?res(b):rej(new Error("no image")),"image/jpeg",0.8));
+}
+async function ombScreen(cands){
+  const keep=[], data=[]; if(!cands||!cands.length) return {keep,data};
+  const max=sample?await imageSlots().catch(()=>0):0; if(!max) return {keep:cands.slice(),data};
+  for(let i=0;i<cands.length;i+=max){
+    const batch=cands.slice(i,i+max);
+    ombSet(`Sorting the pictures: property photos vs. financials and documents (${Math.min(i+max,cands.length)} of ${cands.length})…`);
+    let kinds=null;
+    try{
+      const small=await Promise.all(batch.map(c=>ombShrink(c.blob,1000).catch(()=>c.blob)));
+      const r=await sample.json(`These ${batch.length} pictures came out of files about ONE commercial property (an old OM, flyer, P&L, rent roll, screenshots). They are numbered 1 to ${batch.length} in order. Put each one in exactly one group:
+"property" = a real photograph of the building, the site or the land itself: exterior, street view, storefront, aerial or drone photo (boundary lines drawn on it are fine), interior of the space, or a rendering of this building.
+"data" = a picture of a document with numbers or words to read: operating statement, P&L, income and expense table, rent roll, lease abstract, spreadsheet, tax bill, pricing or financial summary, any table or text page.
+"other" = everything else: street or location maps, demographic maps, site plans, floor plans, surveys, charts, logos, tenant logos, headshots, people, icons, stock or generic brand pictures.
+Reply with ONLY JSON: {"kinds":["property"|"data"|"other", ...]} with ${batch.length} entries in order.`,{images:small,modelTier:"default"});
+      kinds=r&&Array.isArray(r.kinds)?r.kinds:null;
+    }catch(e){if(ombLimit(e)) throw e}
+    batch.forEach((c,k)=>{const t=String(kinds&&kinds[k]||(kinds?"other":"property")).toLowerCase(); if(t==="property") keep.push(c); else if(t==="data") data.push(c)});
+  }
+  return {keep,data};
+}
+/* No property photo in the files: fetch the ones the online lookup found (through wsrv.nl, which allows the page to read them). */
+async function ombWebPhotos(list){
+  const out=[];
+  for(const p of (list||[]).slice(0,6)){
+    const u=String(p&&p.url||"").trim(); if(!/^https?:\/\//i.test(u)) continue;
+    try{const r=await fetch("https://wsrv.nl/?url="+encodeURIComponent(u.replace(/^https?:\/\//i,""))+"&w=1600&output=jpg&q=85",{signal:AbortSignal.timeout?AbortSignal.timeout(20000):undefined});
+      if(!r.ok) continue; const b=await r.blob(); if(b.size<8000) continue;
+      out.push({blob:b,from:p.page||u,credit:String(p.credit||"").slice(0,80)});}catch(_){}
+  }
+  return out;
+}
+
 /* ---- what Claude pulls out ---- */
 const OMB_SCHEMA=`{
 "name": "marketing name for the cover, e.g. \\"Tower Center Shopping Plaza\\" or the street address if it has no name",
@@ -3741,8 +3782,9 @@ const OMB_SCHEMA=`{
 "location": "location and trade area, 60-100 words",
 "locationFacts": [["short label", "short value"]],
 "demographics": [["e.g. Population (3 mi)", "value"]], "demoSource": "source and year of the demographics, or \\"\\"",
-"rentRoll": [{"tenant": "", "sf": "", "leaseEnd": "", "annualRent": "", "rentPsf": "", "type": "NNN / gross / etc", "options": ""}],
-"financials": [["line item", "annual amount"]], "financialsNote": "which statement and period these came from",
+"rentRoll": [{"tenant": "", "sf": "", "leaseEnd": "", "annualRent": "", "rentPsf": "", "type": "NNN / gross / etc", "options": "", "escalation": "contractual rent increase exactly as the lease or rent roll states it, e.g. \\"3% annually\\", or \\"\\""}],
+"finPeriods": ["column heading for each period of financials, one or two, e.g. \\"FY2025 Actual\\", \\"2026 Annualized\\""],
+"financials": [["line item", "amount for the first period", "amount for the second period, only if there are two"]], "financialsNote": "which statement and period each column came from, and which P&L line each add-back came from",
 "terms": [["short label", "short value"]],
 "missing": [{"key": "short id", "q": "the question to Giovanni", "hint": "example answer or where it is usually found", "why": "why a buyer needs it, max 12 words"}]
 }`;
@@ -3750,14 +3792,17 @@ const OMB_RULES=`Rules:
 - Use only what the files say. Never invent a number, tenant, date or demographic. Use "" or [] when unknown.
 - Use +/- for approximate square footage and acreage (e.g. 12,000 +/- SF).
 - highlights: 4-6 items. locationFacts, demographics, terms: at most 6 rows each, values under 8 words. financials: at most 12 rows. rentRoll: every tenant you find.
+- Pictures of a P&L, operating statement, rent roll or any table are documents: read every number off them and put it in the fields. They never become photos.
+- financials is an NOI ladder a buyer can trace, never one black-box number: Total income, Total operating expenses, then, if the statement only shows net income after debt or depreciation, "Net income as reported" followed by one "Add back: ..." row per item (interest, depreciation, amortization, one-time items), then "Net operating income". If the files give NOI directly, show income, expenses and NOI. When there are two periods (a full prior year and a more recent interim period), give both as columns; an interim period annualized must say so in its heading (e.g. "2026 Annualized (6 mo x 2)"). noi = the NOI of the most recent full or annualized period.
+- If the same tenant or entity seems to be named differently in different files, don't pick one: ask which name is right, quoting both names.
 - Do NOT use the listing broker's name, firm, logo text, phone or email anywhere. The OM is presented by Synergy Realty Advisors.
-- missing: at most 10 questions, most important first. Ask about what a buyer needs that the files don't settle: asking price, NOI / cap rate, building size, land size, year built, zoning, parking, occupancy and lease terms, tenant details, and the property's best selling points if nothing says. When two files disagree on a figure, ask which one is right and say both values. Don't ask about things that don't apply (e.g. no rent roll question for vacant land). Never ask about the broker or commission.`;
+- missing: at most 10 questions, most important first. Ask about what a buyer needs that the files don't settle: asking price, NOI / cap rate, building size, land size, year built, zoning, parking, occupancy and lease terms, tenant details, and the property's best selling points if nothing says. When two files disagree on a figure, ask which one is right and say both values. If a property photo can't be found in the files, don't ask for one (it is looked up separately). Don't ask about things that don't apply (e.g. no rent roll question for vacant land). Never ask about the broker or commission.`;
 /* ---- Research: fill what the files don't say from public records and the web ----
    DealMachine first (public records), then Claude with live web search / page reading (county appraiser,
    city code enforcement and permits, Sunbiz, listing pages, tenant sites, census data). */
 const OMB_RFIELDS=["county","folio","type","tenancy","buildingSf","land","yearBuilt","stories","units","zoning","parking","occupancy","construction","location","locationFacts","demographics","demoSource"];
 const ombBlank=v=>v==null||(Array.isArray(v)?!v.length:!String(v).trim());
-async function ombResearch(d,qs){
+async function ombResearch(d,qs,wantPhotos){
   if(!sample||!d||!d.address) return null;
   let dm=null;
   if(mcp){try{
@@ -3780,9 +3825,10 @@ Rules:
 - Asking price, NOI, rents and lease terms: only if a public listing or record states them, and say so in the answer (e.g. "$7,600/mo gross per the Crexi listing").
 - Code violations / open cases: give the case number, status and date if the city portal or record shows them.
 - Use +/- for approximate square footage and acreage. Never mention the listing broker, their firm, phone or email.
-- Keep each answer short (under 30 words) and give the source as a site name or domain.
+- Keep each answer short (under 30 words) and give the source as a site name or domain.${wantPhotos?`
+- PHOTOS: the files had no photo of the property. Find up to 6 direct image URLs (ending in .jpg/.jpeg/.png/.webp, or an image CDN link) that show THIS building or site: past listing pages (Crexi, LoopNet, Zillow, Redfin), the county appraiser, news, Wikimedia Commons. Never generic brand or stock pictures, never a different building with the same tenant, never a Street View or map link that needs an API key. Give the page each came from and any photographer or license credit.`:""}
 
-Return ONLY this JSON: {"fill":{<only fields from the fact sheet list above that are blank and that you found; locationFacts and demographics are [["label","value"]] lists>},"answers":[{"i":<question number>,"answer":"","source":""}]}`;
+Return ONLY this JSON: {"fill":{<only fields from the fact sheet list above that are blank and that you found; locationFacts and demographics are [["label","value"]] lists>},"answers":[{"i":<question number>,"answer":"","source":""}]${wantPhotos?`,"photos":[{"url":"","page":"","credit":""}]`:""}}`;
   return await sample.json(prompt,{modelTier:"complex",research:true,signal:AbortSignal.timeout?AbortSignal.timeout(300000):undefined});
 }
 function ombApplyResearch(d,qs,answers,res){
@@ -3847,7 +3893,7 @@ async function ombExtract(texts,images,existing){
   const body=texts.map(x=>`=== FILE: ${x.name} (${x.kind}) ===\n${x.text}`).join("\n\n");
   const room=150000, per=Math.max(6000,Math.floor(room/Math.max(1,texts.length)));
   const clipped=texts.map(x=>`=== FILE: ${x.name} (${x.kind}) ===\n${x.text.slice(0,per)}`).join("\n\n").slice(0,room);
-  const prompt=`You are building an Offering Memorandum for Synergy Realty Advisors, a Miami commercial real estate brokerage (Giovanni Vasquez, President & Managing Partner). Several files about ONE property were dropped at once. Read all of them${images.length?" (and the attached page images, which are scanned pages with no text layer)":""} and gather every fact into ONE JSON object with exactly this shape:\n${OMB_SCHEMA}\n\n${OMB_RULES}${existing?`\n\nThe desk already has this record for the property (use it to fill gaps, but the files win when they disagree):\n${JSON.stringify(existing).slice(0,3000)}`:""}\n\nReturn ONLY the JSON object.\n\nFILES:\n${body.length>room?clipped:body}`;
+  const prompt=`You are building an Offering Memorandum for Synergy Realty Advisors, a Miami commercial real estate brokerage (Giovanni Vasquez, President & Managing Partner). Several files about ONE property were dropped at once. Read all of them${images.length?" (and the attached images: scanned pages with no text layer, and pictures of financial statements, rent rolls or tables cut out of the files; read every number on them)":""} and gather every fact into ONE JSON object with exactly this shape:\n${OMB_SCHEMA}\n\n${OMB_RULES}${existing?`\n\nThe desk already has this record for the property (use it to fill gaps, but the files win when they disagree):\n${JSON.stringify(existing).slice(0,3000)}`:""}\n\nReturn ONLY the JSON object.\n\nFILES:\n${body.length>room?clipped:body}`;
   const opts={modelTier:"complex"}; if(images.length) opts.images=images;
   return await sample.json(prompt,opts);
 }
@@ -3860,8 +3906,11 @@ function ombClean(j){
   const d={};
   for(const k of ["name","address","city","county","folio","type","tenancy","price","cap","noi","buildingSf","land","yearBuilt","stories","units","zoning","parking","occupancy","construction","summary","location","demoSource","financialsNote"]) d[k]=s(j&&j[k]);
   d.highlights=Array.isArray(j&&j.highlights)?j.highlights.filter(h=>h&&s(h.t)).map(h=>({t:s(h.t),b:s(h.b)})).slice(0,6):[];
-  d.locationFacts=rows(j&&j.locationFacts,6); d.demographics=rows(j&&j.demographics,6); d.terms=rows(j&&j.terms,6); d.financials=rows(j&&j.financials,14);
-  d.rentRoll=Array.isArray(j&&j.rentRoll)?j.rentRoll.filter(r=>r&&s(r.tenant)).map(r=>({tenant:s(r.tenant),sf:s(r.sf),leaseEnd:s(r.leaseEnd),annualRent:s(r.annualRent),rentPsf:s(r.rentPsf),type:s(r.type),options:s(r.options)})).slice(0,24):[];
+  d.locationFacts=rows(j&&j.locationFacts,6); d.demographics=rows(j&&j.demographics,6); d.terms=rows(j&&j.terms,6);
+  d.finPeriods=Array.isArray(j&&j.finPeriods)?j.finPeriods.map(s).filter(Boolean).slice(0,2):[];
+  const np=Math.max(1,d.finPeriods.length);
+  d.financials=Array.isArray(j&&j.financials)?j.financials.filter(r=>Array.isArray(r)&&r.length>=2&&s(r[0])&&r.slice(1).some(v=>s(v))).map(r=>[s(r[0]),...Array.from({length:np},(_,k)=>s(r[k+1]))]).slice(0,14):[];
+  d.rentRoll=Array.isArray(j&&j.rentRoll)?j.rentRoll.filter(r=>r&&s(r.tenant)).map(r=>({tenant:s(r.tenant),sf:s(r.sf),leaseEnd:s(r.leaseEnd),annualRent:s(r.annualRent),rentPsf:s(r.rentPsf),type:s(r.type),options:s(r.options),escalation:s(r.escalation)})).slice(0,24):[];
   const missing=Array.isArray(j&&j.missing)?j.missing.filter(m=>m&&s(m.q)).map((m,i)=>({key:s(m.key)||("q"+i),q:s(m.q),hint:s(m.hint),why:s(m.why)})).slice(0,10):[];
   return {d,missing};
 }
@@ -3870,7 +3919,25 @@ function ombDerive(d){
   const out={...d}, price=ombNum(d.price), noi=ombNum(d.noi), sf=ombNum(d.buildingSf);
   if(!out.cap&&price>0&&noi>0) out.cap=(noi/price*100).toFixed(2)+"%";
   out.psf=price>0&&sf>100?"$"+Math.round(price/sf).toLocaleString("en-US")+" / SF":"";
+  /* NOI ladder: add the cap rate at the asking price, worked out from each period's NOI (never left stale) */
+  const fin=(d.financials||[]).filter(r=>!/cap rate/i.test(r[0])), nr=fin.find(r=>/net operating income|^noi\b/i.test(r[0]));
+  if(nr&&price>0){const caps=nr.slice(1).map(v=>{const x=ombNum(v);return x>0&&!/\(|-/.test(v)?(x/price*100).toFixed(2)+"%":""}); if(caps.some(Boolean)) fin.push(["Cap rate at asking price",...caps]);}
+  out.financials=fin; out.finPeriods=(d.finPeriods||[]).length?d.finPeriods:["Annual"];
+  out.proforma=ombProforma(d);
   return out;
+}
+/* 10-year revenue proforma from the leases themselves: each tenant's annual rent grown by its contractual
+   percentage step-up; a tenant with no stated increase stays flat; leases are assumed to renew on the same terms. */
+function ombProforma(d){
+  /* "3% annually" steps every year; "10% every 5 years" steps every 5th year */
+  const rr=(d.rentRoll||[]).map(r=>{const e=String(r.escalation||""), m=e.match(/(\d+(?:\.\d+)?)\s*%/), k=e.match(/every\s+(\d+)\s*(?:years?|yrs?)/i)||e.match(/(\d+)[- ]?year/i);
+    return {rent:ombNum(r.annualRent),pct:m?parseFloat(m[1])/100:0,every:k&&!/annual|year(ly)?\s*$/i.test(e.replace(k[0],""))?Math.max(1,parseInt(k[1])):1}}).filter(r=>r.rent>0);
+  if(!rr.length||!rr.some(r=>r.pct>0)) return null;
+  const years=[]; for(let y=1;y<=10;y++){const v=rr.reduce((a,r)=>a+r.rent*Math.pow(1+r.pct,Math.floor((y-1)/r.every)),0); years.push(v)}
+  const $=v=>"$"+Math.round(v).toLocaleString("en-US");
+  const flat=rr.filter(r=>!r.pct).length;
+  return {rows:years.map((v,i)=>[`Year ${i+1}`,$(v),i?((v/years[i-1]-1)*100).toFixed(1)+"%":"Base"]),y1:$(years[0]),y10:$(years[9]),cagr:((Math.pow(years[9]/years[0],1/9)-1)*100).toFixed(2)+"%",
+    note:`Base rent only, from the current rent roll: each lease grows at its contractual increase${flat?`; ${flat} lease${flat>1?"s":""} with no stated increase held flat`:""}. Assumes every lease renews on the same terms at expiration and no vacancy. Reimbursements and other income not included. A projection, not a guarantee.`};
 }
 
 /* ---- the OM itself: house design, 1920 x 1080 slides, printed to a 20 x 11.25 in PDF ---- */
@@ -4002,6 +4069,14 @@ const OMM_CSS=`
 const oe=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const cssUrl=u=>`url('${String(u||"").replace(/['\\\n\r]/g,"")}')`;
 const tCase=t=>String(t).replace(/\b([a-z])([a-z]*)/g,(m,a,b,i)=>(i>0&&/^(a|an|and|at|by|for|in|of|on|or|the|to|with)$/.test(a+b))?m:a.toUpperCase()+b);
+/* NOI ladder table: one column per period; the NOI row is highlighted and add-backs are set in italics. */
+function ombFinTable(d,cls){
+  const per=(d.finPeriods&&d.finPeriods.length?d.finPeriods:["Annual"]);
+  return `<table class="${cls||""}"><thead><tr><th>Line item</th>${per.map(h=>`<th style="text-align:right">${oe(h)}</th>`).join("")}</tr></thead><tbody>${d.financials.map(r=>`<tr class="${/net operating income|^noi\b/i.test(r[0])?"hi":""}"><td${/^add back/i.test(r[0])?' style="font-style:italic;font-weight:500"':""}>${oe(r[0])}</td>${per.map((_,k)=>`<td style="text-align:right">${oe(r[k+1]||"")}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+}
+const ombPfTable=(pf,cls)=>`<table class="${cls||""}"><thead><tr><th>Year</th><th style="text-align:right">Base rent</th><th style="text-align:right">Change</th></tr></thead><tbody>${pf.rows.map(r=>`<tr><td>${oe(r[0])}</td><td style="text-align:right">${oe(r[1])}</td><td style="text-align:right">${oe(r[2])}</td></tr>`).join("")}</tbody></table>`;
+const OMB_PFDISC=" The 10-year revenue proforma is a forward-looking estimate built from the contractual rent increases in the current leases and assumes each lease renews on the same terms; actual results will differ and it is not a guarantee of future income.";
+const ombCredit=photos=>photos[0]&&photos[0].credit?`<div style="position:absolute;right:120px;bottom:196px;font-size:13px;color:rgba(255,255,255,.55);z-index:2">Photo: ${oe(photos[0].credit)}</div>`:"";
 function ombSlides(d,photos){
   const addrLine=[d.address,d.city].filter(Boolean).join(" · ").toUpperCase();
   const P=photos.map(p=>p.url); const ph=i=>P.length?P[i%P.length]:"";
@@ -4011,27 +4086,33 @@ function ombSlides(d,photos){
   const ttl=(eb,h)=>`<div class="ttl"><span class="eb">${oe(eb)}</span><h1>${oe(h)}</h1><div class="rule"></div></div>`;
   const kv=rows=>`<div class="kv">${rows.filter(r=>r[1]).map(([k,v])=>`<div class="kr"><div class="kk">${oe(k)}</div><div class="kvv">${oe(v)}</div></div>`).join("")}</div>`;
   const stats=items=>{const it=items.filter(x=>x[0]).slice(0,4);return it.length?`<div class="st">${it.map(([v,l])=>`<div class="s"><div class="sn" data-fit="1">${oe(v)}</div><div class="sll">${oe(l)}</div></div>`).join("")}</div>`:""};
-  const add=(name,body,cls)=>{n++;slides.push(`<section class="sl ${cls||""}">${name?hd(name):""}${body}${ft()}</section>`)};
+  const TOC=[]; const add=(name,body,cls)=>{n++;if(name&&name!=="Contents"&&!TOC.some(t=>t[1]===name))TOC.push([n,name]);slides.push(`<section class="sl ${cls||""}">${name?hd(name):""}${body}${ft()}</section>`)};
   const facts=[["Asking price",d.price],["Cap rate",d.cap],["NOI",d.noi],["Building",d.buildingSf],["Land",d.land],["Year built",d.yearBuilt],["Occupancy",d.occupancy],["Units",d.units]].filter(x=>x[1]);
   /* 01 cover */
   n++; slides.push(`<section class="sl dark"><div class="cv" style="background-image:${ph(0)?cssUrl(ph(0)):"none"}"></div><div class="cvg"></div>
     <div class="cvt"><span class="eb">Offering Memorandum</span><h2 data-fit="1">${oe(d.name||d.address)}</h2><p>${oe([d.address&&d.name&&d.name!==d.address?d.address:"",d.city].filter(Boolean).join(" · "))}</p></div>
-    ${facts.length?`<div class="cvs">${facts.slice(0,6).map(([l,v])=>`<div><b data-fit="1">${oe(v.replace(/\s*\(.*\)$/,""))}</b><span>${oe(l)}</span></div>`).join("")}</div>`:""}${ft()}</section>`);
-  /* 02 executive summary */
-  add("Executive Summary",`${ttl("Executive Summary",d.type?tCase(d.type):"The Offering")}<div class="bd"><div class="col" style="flex:1.15"><div class="tx" data-fit="1">${oe(d.summary)}</div>${kv([["Asking price",d.price],["Price per SF",d.psf],["Cap rate",d.cap],["NOI",d.noi],["Tenancy",d.tenancy],["Occupancy",d.occupancy]])}</div><div class="col" style="flex:1"><div class="ph" style="flex:1;background-image:${ph(1)?cssUrl(ph(1)):"none"}"></div></div></div>`);
+    ${facts.length?`<div class="cvs">${facts.slice(0,6).map(([l,v])=>`<div><b data-fit="1">${oe(v.replace(/\s*\(.*\)$/,""))}</b><span>${oe(l)}</span></div>`).join("")}</div>`:""}${ombCredit(photos)}${ft()}</section>`);
+  /* 02 the site: a clean full-bleed photo, no copy (only when there's a second photo) */
+  if(P.length>=2){n++; slides.push(`<section class="sl dark"><div class="cv" style="bottom:180px;background-image:${cssUrl(P[1])}"></div>${ft()}</section>`);}
+  /* 03 contents: filled in at the end, once every section has its page number */
+  add("Contents","@@TOC@@");
+  /* executive summary */
+  add("Executive Summary",`${ttl("Executive Summary",d.type?tCase(d.type):"The Offering")}<div class="bd"><div class="col" style="flex:1.15"><div class="tx" data-fit="1">${oe(d.summary)}</div>${kv([["Asking price",d.price],["Price per SF",d.psf],["Cap rate",d.cap],["NOI",d.noi],["Tenancy",d.tenancy],["Occupancy",d.occupancy]])}</div><div class="col" style="flex:1"><div class="ph" style="flex:1;background-image:${ph(2)?cssUrl(ph(2)):"none"}"></div></div></div>`);
   /* 03 highlights */
   if(d.highlights.length) add("Investment Highlights",`${ttl("Investment Highlights","Why This Property")}<div class="bd" style="flex-direction:column;gap:40px">${stats([[d.price,"Asking price"],[d.cap,"Cap rate"],[d.buildingSf&&d.buildingSf.replace(/\s*SF.*$/i," SF"),"Building"],[d.land&&d.land.replace(/\s*\(.*\)$/,""),"Land"],[d.occupancy,"Occupancy"],[d.yearBuilt,"Year built"]])}<div class="hl" data-fit="1">${d.highlights.map((h,i)=>`<div><div class="hn">${String(i+1).padStart(2,"0")}</div><div class="ht">${oe(h.t)}</div><div class="hb">${oe(h.b)}</div></div>`).join("")}</div></div>`);
   /* 04 property overview */
-  add("Property Overview",`${ttl("Property Overview","The Property")}<div class="bd"><div class="col" style="flex:1">${kv([["Address",d.address],["City",d.city],["County",d.county],["Folio",d.folio],["Property type",d.type],["Building size",d.buildingSf],["Land",d.land],["Year built",d.yearBuilt],["Stories",d.stories],["Units",d.units],["Zoning",d.zoning],["Parking",d.parking],["Construction",d.construction]].filter(r=>r[1]).slice(0,11))}</div><div class="col" style="flex:1.05"><div class="ph" style="flex:1;background-image:${ph(2)?cssUrl(ph(2)):"none"}"></div></div></div>`);
+  add("Property Overview",`${ttl("Property Overview","The Property")}<div class="bd"><div class="col" style="flex:1">${kv([["Address",d.address],["City",d.city],["County",d.county],["Folio",d.folio],["Property type",d.type],["Building size",d.buildingSf],["Land",d.land],["Year built",d.yearBuilt],["Stories",d.stories],["Units",d.units],["Zoning",d.zoning],["Parking",d.parking],["Construction",d.construction]].filter(r=>r[1]).slice(0,11))}</div><div class="col" style="flex:1.05"><div class="ph" style="flex:1;background-image:${ph(3)?cssUrl(ph(3)):"none"}"></div></div></div>`);
   /* 05 tenant summary */
   if(d.rentRoll.length){
     const cols=[["tenant","Tenant"],["sf","SF"],["leaseEnd","Lease end"],["annualRent","Annual rent"],["rentPsf","Rent / SF"],["type","Type"],["options","Options"]].filter(([k],i)=>i===0||d.rentRoll.some(r=>r[k]));
     add("Tenant Summary",`${ttl("Tenant Summary","Rent Roll")}<div class="bd" style="flex-direction:column"><div data-fit="1" style="overflow:hidden;flex:1"><table class="${d.rentRoll.length<=8?"few":""}"><thead><tr>${cols.map(c=>`<th>${c[1]}</th>`).join("")}</tr></thead><tbody>${d.rentRoll.map(r=>`<tr>${cols.map(c=>`<td>${oe(r[c[0]])}</td>`).join("")}</tr>`).join("")}</tbody></table></div></div>`);
   }
   /* 06 financials */
-  if(d.financials.length) add("Financials",`${ttl("Financials","Operating Summary")}<div class="bd"><div class="col" style="flex:1.3"><div data-fit="1" style="overflow:hidden;flex:1"><table class="${d.financials.length<=8?"few":""}"><thead><tr><th>Line item</th><th style="text-align:right">Annual</th></tr></thead><tbody>${d.financials.map(([k,v])=>`<tr class="${/noi|net operating/i.test(k)?"hi":""}"><td>${oe(k)}</td><td style="text-align:right">${oe(v)}</td></tr>`).join("")}</tbody></table></div>${d.financialsNote?`<div class="sm">${oe(d.financialsNote)}</div>`:""}</div><div class="col" style="flex:.8">${stats([[d.noi,"NOI"]])}${stats([[d.cap,"Cap rate"]])}${stats([[d.price,"Asking price"]])}</div></div>`);
+  if(d.financials.length) add("Financials",`${ttl("Financials","Net Operating Income")}<div class="bd"><div class="col" style="flex:1.3"><div data-fit="1" style="overflow:hidden;flex:1">${ombFinTable(d,d.financials.length<=8?"few":"")}</div>${d.financialsNote?`<div class="sm" data-fit="1">${oe(d.financialsNote)}</div>`:""}</div><div class="col" style="flex:.8">${stats([[d.noi,"NOI"]])}${stats([[d.cap,"Cap rate"]])}${stats([[d.price,"Asking price"]])}</div></div>`);
+  /* 10-year revenue proforma, driven by the leases' contractual increases */
+  if(d.proforma){const pf=d.proforma; add("Revenue Proforma",`${ttl("10-Year Revenue Proforma","Projected Base Rent")}<div class="bd"><div class="col" style="flex:1.2"><div data-fit="1" style="overflow:hidden;flex:1">${ombPfTable(pf)}</div></div><div class="col" style="flex:.8">${stats([[pf.y1,"Year 1 base rent"]])}${stats([[pf.y10,"Year 10 base rent"]])}${stats([[pf.cagr,"Annual growth (CAGR)"]])}<div class="sm" data-fit="1">${oe(pf.note)}</div></div></div>`);}
   /* 07 location */
-  if(d.location||d.locationFacts.length||d.demographics.length) add("Location",`${ttl("Location and Trade Area",d.city||"The Location")}<div class="bd"><div class="col" style="flex:1.1"><div class="tx" data-fit="1">${oe(d.location)}</div>${d.locationFacts.length?kv(d.locationFacts):""}</div><div class="col" style="flex:1">${d.demographics.length?kv(d.demographics):`<div class="ph" style="flex:1;background-image:${ph(3)?cssUrl(ph(3)):"none"}"></div>`}${d.demographics.length&&d.demoSource?`<div class="sm">Source: ${oe(d.demoSource)}</div>`:""}${d.demographics.length&&ph(3)?`<div class="ph" style="flex:1;background-image:${cssUrl(ph(3))}"></div>`:""}</div></div>`);
+  if(d.location||d.locationFacts.length||d.demographics.length) add("Location",`${ttl("Location and Trade Area",d.city||"The Location")}<div class="bd"><div class="col" style="flex:1.1"><div class="tx" data-fit="1">${oe(d.location)}</div>${d.locationFacts.length?kv(d.locationFacts):""}</div><div class="col" style="flex:1">${d.demographics.length?kv(d.demographics):`<div class="ph" style="flex:1;background-image:${ph(4)?cssUrl(ph(4)):"none"}"></div>`}${d.demographics.length&&d.demoSource?`<div class="sm">Source: ${oe(d.demoSource)}</div>`:""}${d.demographics.length&&ph(4)?`<div class="ph" style="flex:1;background-image:${cssUrl(ph(4))}"></div>`:""}</div></div>`);
   /* 08 gallery */
   if(P.length>=3){const g=P.slice(0,6), c=g.length>=5?3:2, r=g.length>4?2:Math.ceil(g.length/2);
     add("Gallery",`${ttl("Site and Context","Property Photos")}<div class="bd"><div class="gal" style="grid-template-columns:repeat(${c},1fr);grid-template-rows:repeat(${r},1fr)">${g.slice(0,c*r).map(u=>`<div class="ph" style="background-image:${cssUrl(u)}"></div>`).join("")}</div></div>`);}
@@ -4039,10 +4120,11 @@ function ombSlides(d,photos){
   const terms=[["Asking price",d.price],["Price per SF",d.psf],["Cap rate",d.cap],["NOI",d.noi],...d.terms].filter(r=>r[1]);
   add("Pricing and Terms",`${ttl("Pricing and Terms","The Offering")}<div class="bd" style="flex-direction:column;gap:40px">${stats([[d.price||"Call for pricing","Asking price"],[d.cap,"Cap rate"],[d.psf.replace(" / SF",""),"Per SF"],[d.noi,"NOI"]])}<div style="display:flex;gap:56px;flex:1;min-height:0"><div class="col" style="flex:1">${kv(terms.slice(0,7))}</div><div class="col" style="flex:1"><div class="tx" data-fit="1">Offers should be submitted in writing to Synergy Realty Advisors. Ownership reserves the right to accept or reject any offer at its sole discretion. Please do not contact tenants or on-site management; all tours are by appointment through the advisor below.</div></div></div></div>`);
   /* 10 advisor */
-  add("Advisory Team",`${ttl("Advisory Team","Exclusively Presented By")}<div class="bd"><div class="col" style="flex:1.35;justify-content:center"><div class="agent"><div class="hs" style="background-image:${cssUrl(OM_HEADSHOT)}"></div><div><h3>Giovanni Vasquez</h3><div class="r">President &amp; Managing Partner</div><div class="l">Synergy Realty Advisors<br>gvasquez@synergyrealtymiami.com<br>786.202.3303<br>1839 SW 27th Ave, Miami FL 33145</div><img class="lg" src="${OM_LOGO}" alt="Synergy Realty Advisors"></div></div></div><div class="col" style="flex:.8"><div class="ph" style="flex:1;background-image:${ph(4)?cssUrl(ph(4)):"none"}"></div></div></div>`);
+  add("Advisory Team",`${ttl("Advisory Team","Exclusively Presented By")}<div class="bd"><div class="col" style="flex:1.35;justify-content:center"><div class="agent"><div class="hs" style="background-image:${cssUrl(OM_HEADSHOT)}"></div><div><h3>Giovanni Vasquez</h3><div class="r">President &amp; Managing Partner</div><div class="l">Synergy Realty Advisors<br>gvasquez@synergyrealtymiami.com<br>786.202.3303<br>1839 SW 27th Ave, Miami FL 33145</div><img class="lg" src="${OM_LOGO}" alt="Synergy Realty Advisors"></div></div></div><div class="col" style="flex:.8"><div class="ph" style="flex:1;background-image:${ph(5)?cssUrl(ph(5)):"none"}"></div></div></div>`);
   /* 11 disclaimer */
-  add("Disclaimer",`${ttl("Confidentiality and Disclaimer","Important Information")}<div class="bd"><div class="disc" data-fit="1"><p>This Offering Memorandum has been prepared by Synergy Realty Advisors solely to help prospective purchasers decide whether they wish to proceed with an in-depth investigation of the property. It does not purport to be all-inclusive or to contain all of the information a prospective purchaser may need or desire.</p><p>All information, including square footage, income, expenses, rent roll, zoning and demographics, was obtained from sources believed reliable, including the owner, public records and third parties, but has not been independently verified. Synergy Realty Advisors makes no guarantee, warranty or representation, express or implied, as to its accuracy or completeness. Any projections, opinions, assumptions or estimates are for example only and do not represent the current or future performance of the property.</p><p>Prospective purchasers should conduct their own investigation of the property, including its physical condition, environmental matters, title, zoning, leases and financial performance, and rely on their own legal, tax and financial advisors. The owner reserves the right to withdraw the property, change the price or terms, or reject any offer at any time without notice.</p><p>By accepting this Offering Memorandum you agree to keep it and its contents confidential, not to copy or share it without written consent, and not to contact the owner, tenants or on-site staff directly. Please direct all inquiries to Giovanni Vasquez at Synergy Realty Advisors, 786.202.3303, gvasquez@synergyrealtymiami.com.</p></div></div>`);
-  return slides.map(s=>s.replace(/@@/g,String(slides.length).padStart(2,"0")));
+  add("Disclaimer",`${ttl("Confidentiality and Disclaimer","Important Information")}<div class="bd"><div class="disc" data-fit="1"><p>This Offering Memorandum has been prepared by Synergy Realty Advisors solely to help prospective purchasers decide whether they wish to proceed with an in-depth investigation of the property. It does not purport to be all-inclusive or to contain all of the information a prospective purchaser may need or desire.</p><p>All information, including square footage, income, expenses, rent roll, zoning and demographics, was obtained from sources believed reliable, including the owner, public records and third parties, but has not been independently verified. Synergy Realty Advisors makes no guarantee, warranty or representation, express or implied, as to its accuracy or completeness. Any projections, opinions, assumptions or estimates are for example only and do not represent the current or future performance of the property.${d.proforma?OMB_PFDISC:""}</p><p>Prospective purchasers should conduct their own investigation of the property, including its physical condition, environmental matters, title, zoning, leases and financial performance, and rely on their own legal, tax and financial advisors. The owner reserves the right to withdraw the property, change the price or terms, or reject any offer at any time without notice.</p><p>By accepting this Offering Memorandum you agree to keep it and its contents confidential, not to copy or share it without written consent, and not to contact the owner, tenants or on-site staff directly. Please direct all inquiries to Giovanni Vasquez at Synergy Realty Advisors, 786.202.3303, gvasquez@synergyrealtymiami.com.</p></div></div>`);
+  const tocHtml=`${ttl("Contents","What's Inside")}<div class="bd"><div style="column-count:2;column-gap:96px;width:100%">${TOC.map(([k,nm])=>`<div style="display:flex;gap:28px;align-items:baseline;padding:16px 0;border-bottom:1px solid var(--hair);break-inside:avoid"><span style="font:700 40px/1 'Cormorant Garamond',Georgia,serif;color:var(--red);min-width:64px">${String(k).padStart(2,"0")}</span><span style="font-size:26px;font-weight:500;color:var(--navy)">${oe(nm)}</span></div>`).join("")}</div></div>`;
+  return slides.map(s=>s.replace("@@TOC@@",tocHtml).replace(/@@/g,String(slides.length).padStart(2,"0")));
 }
 /* Phone & tablet edition: same facts as ombSlides, portrait pages, one column, dense parts split over more pages. */
 function ombSlidesM(d,photos){
@@ -4062,7 +4144,7 @@ function ombSlidesM(d,photos){
   /* cover */
   n++; slides.push(`<section class="sl dark"><div class="cv" style="background-image:${ph(0)?cssUrl(ph(0)):"none"}"></div><div class="cvg"></div>
     <div class="cvt"><span class="eb">Offering Memorandum</span><h2 data-fit="1">${oe(d.name||d.address)}</h2><p>${oe([d.address&&d.name&&d.name!==d.address?d.address:"",d.city].filter(Boolean).join(" · "))}</p></div>
-    ${facts.length?`<div class="cvs">${facts.slice(0,6).map(([l,v])=>`<div><b data-fit="1">${oe(v.replace(/\s*\(.*\)$/,""))}</b><span>${oe(l)}</span></div>`).join("")}</div>`:""}${ft()}</section>`);
+    ${facts.length?`<div class="cvs">${facts.slice(0,6).map(([l,v])=>`<div><b data-fit="1">${oe(v.replace(/\s*\(.*\)$/,""))}</b><span>${oe(l)}</span></div>`).join("")}</div>`:""}${ombCredit(photos).replace("right:120px;bottom:196px","right:64px;bottom:206px")}${ft()}</section>`);
   /* executive summary, then the key numbers on their own page */
   add("Executive Summary",`${ttl("Executive Summary",d.type?tCase(d.type):"The Offering")}<div class="bd">${photo(1,420)}<div class="col" style="flex:1"><div class="tx" data-fit="1">${oe(d.summary)}</div></div></div>`);
   add("At a Glance",`${ttl("At a Glance","The Numbers")}<div class="bd">${stats([[d.price,"Asking price"],[d.cap,"Cap rate"],[d.psf&&d.psf.replace(" / SF",""),"Per SF"],[d.noi,"NOI"]])}<div class="col" style="flex:1">${kv([["Tenancy",d.tenancy],["Occupancy",d.occupancy],["Building",d.buildingSf],["Land",d.land],["Year built",d.yearBuilt]])}</div></div>`);
@@ -4079,7 +4161,8 @@ function ombSlidesM(d,photos){
     rr.forEach((g,pi)=>add("Tenant Summary",`${ttl("Tenant Summary","Rent Roll"+cont(pi,rr.length))}<div class="bd"><div class="col" data-fit="1" style="flex:1">${g.map(r=>`<div class="card"><h4>${oe(r.tenant)}</h4><div class="g">${f.filter(([k])=>r[k]).map(([k,l])=>`<div><b>${l}</b>${oe(r[k])}</div>`).join("")}</div></div>`).join("")}</div></div>`));
   }
   /* financials */
-  if(d.financials.length) add("Financials",`${ttl("Financials","Operating Summary")}<div class="bd">${stats([[d.noi,"NOI"],[d.cap,"Cap rate"]])}<div class="col" style="flex:1"><div data-fit="1" style="overflow:hidden;flex:1"><table><thead><tr><th>Line item</th><th style="text-align:right">Annual</th></tr></thead><tbody>${d.financials.map(([k,v])=>`<tr class="${/noi|net operating/i.test(k)?"hi":""}"><td>${oe(k)}</td><td style="text-align:right">${oe(v)}</td></tr>`).join("")}</tbody></table></div>${d.financialsNote?`<div class="sm">${oe(d.financialsNote)}</div>`:""}</div></div>`);
+  if(d.financials.length) add("Financials",`${ttl("Financials","Net Operating Income")}<div class="bd">${stats([[d.noi,"NOI"],[d.cap,"Cap rate"]])}<div class="col" style="flex:1"><div data-fit="1" style="overflow:hidden;flex:1">${ombFinTable(d)}</div>${d.financialsNote?`<div class="sm" data-fit="1">${oe(d.financialsNote)}</div>`:""}</div></div>`);
+  if(d.proforma){const pf=d.proforma; add("Revenue Proforma",`${ttl("10-Year Proforma","Projected Base Rent")}<div class="bd"><div class="col" style="flex:1"><div data-fit="1" style="overflow:hidden;flex:1">${ombPfTable(pf)}</div><div class="sm" data-fit="1">Year 1 ${oe(pf.y1)} to Year 10 ${oe(pf.y10)}: ${oe(pf.cagr)} a year. ${oe(pf.note)}</div></div></div>`);}
   /* location, then demographics on their own page */
   if(d.location||d.locationFacts.length) add("Location",`${ttl("Location and Trade Area",d.city||"The Location")}<div class="bd">${d.locationFacts.length>3?"":photo(3,360)}<div class="col" style="flex:1"><div class="tx" data-fit="1">${oe(d.location)}</div>${d.locationFacts.length?kv(d.locationFacts):""}</div></div>`);
   if(d.demographics.length) add("Demographics",`${ttl("Demographics","Who Lives Nearby")}<div class="bd"><div class="col" style="flex:1">${kv(d.demographics)}${d.demoSource?`<div class="sm">Source: ${oe(d.demoSource)}</div>`:""}</div>${photo(3,420)}</div>`);
@@ -4093,7 +4176,7 @@ function ombSlidesM(d,photos){
   add("Advisory Team",`${ttl("Advisory Team","Exclusively Presented By")}<div class="bd"><div class="agent"><div class="hs" style="background-image:${cssUrl(OM_HEADSHOT)}"></div><div><h3>Giovanni Vasquez</h3><div class="r">President &amp; Managing Partner</div><div class="l">Synergy Realty Advisors<br>gvasquez@synergyrealtymiami.com<br>786.202.3303<br>1839 SW 27th Ave, Miami FL 33145</div><img class="lg" src="${OM_LOGO}" alt="Synergy Realty Advisors"></div></div></div>`);
   /* disclaimer over two pages so the type stays readable */
   const disc=[`This Offering Memorandum has been prepared by Synergy Realty Advisors solely to help prospective purchasers decide whether they wish to proceed with an in-depth investigation of the property. It does not purport to be all-inclusive or to contain all of the information a prospective purchaser may need or desire.`,
-    `All information, including square footage, income, expenses, rent roll, zoning and demographics, was obtained from sources believed reliable, including the owner, public records and third parties, but has not been independently verified. Synergy Realty Advisors makes no guarantee, warranty or representation, express or implied, as to its accuracy or completeness. Any projections, opinions, assumptions or estimates are for example only and do not represent the current or future performance of the property.`,
+    `All information, including square footage, income, expenses, rent roll, zoning and demographics, was obtained from sources believed reliable, including the owner, public records and third parties, but has not been independently verified. Synergy Realty Advisors makes no guarantee, warranty or representation, express or implied, as to its accuracy or completeness. Any projections, opinions, assumptions or estimates are for example only and do not represent the current or future performance of the property.${d.proforma?OMB_PFDISC:""}`,
     `Prospective purchasers should conduct their own investigation of the property, including its physical condition, environmental matters, title, zoning, leases and financial performance, and rely on their own legal, tax and financial advisors. The owner reserves the right to withdraw the property, change the price or terms, or reject any offer at any time without notice.`,
     `By accepting this Offering Memorandum you agree to keep it and its contents confidential, not to copy or share it without written consent, and not to contact the owner, tenants or on-site staff directly. Please direct all inquiries to Giovanni Vasquez at Synergy Realty Advisors, 786.202.3303, gvasquez@synergyrealtymiami.com.`];
   [disc.slice(0,2),disc.slice(2)].forEach((g,pi)=>add("Disclaimer",`${ttl("Confidentiality and Disclaimer","Important Information"+cont(pi,2))}<div class="bd"><div class="disc" data-fit="1">${g.map(p=>`<p>${p}</p>`).join("")}</div></div>`));
@@ -4161,7 +4244,7 @@ function ombRow(b){
     <div class="actions">${b.status==="questions"||(b.status==="building"&&ombStuck(b))?`<button class="btn primary" data-omb-open="${esc(b.id)}">Answer and build</button>`:""}${ombStuck(b)&&b.status!=="building"&&(b.files||[]).some(f=>f.url)?`<button class="btn primary" data-omb-retry="${esc(b.id)}">Try again</button>`:""}${b.omUrl&&downloads?`<button class="btn${b.status==="ready"?"":" primary"}" data-dl="${esc(b.omUrl)}" data-name="${esc(b.omFile||"OM.pdf")}">Download OM</button>`:""}${b.omUrl?`<a class="btn" href="${esc(b.omUrl)}" target="_blank" rel="noopener">View OM</a>`:""}${b.omMobileUrl?`${downloads?`<button class="btn" data-dl="${esc(b.omMobileUrl)}" data-name="${esc(b.omMobileFile||"OM (Phone & Tablet).pdf")}">Download phone &amp; tablet OM</button>`:""}<a class="btn" href="${esc(b.omMobileUrl)}" target="_blank" rel="noopener">View phone &amp; tablet OM</a>`:b.omUrl&&b.data&&["ready","added"].includes(b.status)?`<span class="ask-note">Edit and rebuild to also get the phone &amp; tablet edition.</span>`:""}${b.status==="ready"?`<button class="btn primary" data-omb-open="${esc(b.id)}">Add to the wheel</button>`:""}${["ready","added","failed"].includes(b.status)&&b.data?`<button class="btn" data-omb-edit="${esc(b.id)}">Edit and rebuild</button>`:""}${b.status!=="added"?`<button class="btn danger" data-omb-del="${esc(b.id)}">Remove</button>`:""}</div></article>`;
 }
 function ombPhotoPick(b){
-  const ph=b.photos||[]; if(!ph.length) return `<p class="ask-note">No photos yet. Paste or drop property photos in the answers below and they will go into the OM when you build. Without photos the OM uses plain panels.</p>`;
+  const ph=b.photos||[]; if(!ph.length) return `<p class="ask-note">No property photo yet, and none turned up online. The cover needs one: paste or drop a photo of the property in the answers below (pictures of financials or rent rolls are read as data, not used as photos).</p>`;
   return `<div><div class="ask-note" style="margin-bottom:8px">Photos: tap one to make it the cover, × to leave it out.</div><div class="omb-ph">${ph.map((p,i)=>`<div class="omb-t${i===0?" cov":""}"><button type="button" data-omb-cover="${i}" style="background-image:${cssUrl(p.url)}" aria-label="Use photo ${i+1} as the cover"></button>${i===0?`<span>Cover</span>`:""}<button type="button" class="x" data-omb-drop="${i}" aria-label="Leave out photo ${i+1}">×</button></div>`).join("")}</div></div>`;
 }
 function ombOpenView(b){
@@ -4212,9 +4295,13 @@ async function ombDrop(list){
       if(r.scans&&r.scans.length){scans.push(...r.scans);rec.note=(rec.note?rec.note+"; ":"")+"scanned, read from page images"}
       photoBlobs.push(...r.photos.map(p=>({blob:p.blob,from:f.name}))); fileRecs.push(rec);
     }
-    const keep=photoBlobs.slice(0,14), photos=[];
+    await db.doc("ombuild/"+id).set({status:"reading",created:new Date().toISOString(),files:fileRecs,photos:[]});
+    const sorted=await ombScreen(photoBlobs);
+    scans.push(...sorted.data.map(x=>x.blob));
+    for(const x of sorted.data){const rec=fileRecs.find(f=>f.name===x.from); if(rec&&!/read as data/.test(rec.note||"")) rec.note=(rec.note?rec.note+"; ":"")+"financials / tables read as data"}
+    const keep=sorted.keep.slice(0,14), photos=[];
     for(let i=0;i<keep.length;i++){ombSet(`Saving photos (${i+1} of ${keep.length})…`);try{const up=await assets.upload(new File([keep[i].blob],`${id}-photo-${i+1}.jpg`,{type:"image/jpeg"}));photos.push({url:up.url,id:up.id,from:keep[i].from})}catch(e){}}
-    await db.doc("ombuild/"+id).set({status:"reading",created:new Date().toISOString(),files:fileRecs,photos});
+    await db.doc("ombuild/"+id).update({files:fileRecs,photos});
     if(!texts.length&&!scans.length){await db.doc("ombuild/"+id).update({status:"failed",note:"None of these files had text Claude could read. Drop PDFs, Word, Excel or text files with the property facts."});ombSet("");return}
     await ombFinish(id,texts,scans);
   }catch(e){await ombFail(id,e)}
@@ -4224,13 +4311,21 @@ async function ombFinish(id,texts,scans){
   const slots=scans.length?await imageSlots():0;
   ombSet(`Claude is reading ${texts.length+(scans.length?1:0)} file${texts.length>1?"s":""} and gathering the facts…`);
   let j=await ombExtract(texts,scans.slice(0,slots),null);
+  const bRec=S.ombuild.find(x=>x.id===id), noPhotos=!(bRec&&(bRec.photos||[]).length);
   let {d,missing}=ombClean(j);
   const known=d.address&&typeof sameProperty==="function"?sameProperty(d.address):null;
   if(known&&!d.price&&known.price){d.price=typeof known.price==="number"?"$"+known.price.toLocaleString("en-US"):String(known.price);missing=missing.filter(m=>!/price/i.test(m.key+" "+m.q))}
   const answers={}; let found=0;
   if(d.address){
     ombSet("Looking up what the files don't say: public records, county and city sites, listings, demographics…");
-    try{found=ombApplyResearch(d,missing,answers,await ombResearch(d,missing))}catch(_){}
+    let res=null; try{res=await ombResearch(d,missing,noPhotos); found=ombApplyResearch(d,missing,answers,res)}catch(_){}
+    if(noPhotos&&res&&Array.isArray(res.photos)&&res.photos.length){
+      try{ombSet("Fetching property photos found online…");
+        const got=(await ombScreen(await ombWebPhotos(res.photos))).keep.slice(0,6), ph=[];
+        for(let i=0;i<got.length;i++){try{const up=await assets.upload(new File([got[i].blob],`${id}-web-${i+1}.jpg`,{type:"image/jpeg"}));ph.push({url:up.url,id:up.id,from:got[i].from,credit:got[i].credit||""})}catch(_){}}
+        if(ph.length) await db.doc("ombuild/"+id).update({photos:ph});
+      }catch(_){}
+    }
   }
   await db.doc("ombuild/"+id).update({status:"questions",data:d,questions:missing,answers,listingId:known?known.id:"",note:"",researchedAt:new Date().toISOString()});
   OMB.open=id; ombSet("");
@@ -4260,11 +4355,13 @@ async function ombRetry(id){
       const res=await fetch(f.url); if(!res.ok) continue;
       const blob=await res.blob(); const file=new File([blob],f.name,{type:blob.type||(/\.pdf$/i.test(f.name)?"application/pdf":"")});
       ombSet(`Reading ${f.name} (${i+1} of ${saved.length})…`);
-      const r=await ombRead(file,seen,{noPhotos:havePhotos});
+      const r=await ombRead(file,seen);
       if(r.text&&r.text.trim()) texts.push({name:f.name,kind:r.kind,text:r.text});
       if(r.scans&&r.scans.length) scans.push(...r.scans);
-      if(!havePhotos) newPhotos.push(...r.photos.map(p=>({blob:p.blob,from:f.name})));
+      newPhotos.push(...r.photos.map(p=>({blob:p.blob,from:f.name})));
     }
+    const sorted=await ombScreen(newPhotos); scans.push(...sorted.data.map(x=>x.blob));
+    newPhotos.length=0; if(!havePhotos) newPhotos.push(...sorted.keep);
     if(newPhotos.length){const ph=[];for(let i=0;i<Math.min(14,newPhotos.length);i++){ombSet(`Saving photos (${i+1} of ${Math.min(14,newPhotos.length)})…`);try{const up=await assets.upload(new File([newPhotos[i].blob],`${id}-photo-${i+1}.jpg`,{type:"image/jpeg"}));ph.push({url:up.url,id:up.id,from:newPhotos[i].from})}catch(_){}}await db.doc("ombuild/"+id).update({photos:ph})}
     if(!texts.length&&!scans.length){await db.doc("ombuild/"+id).update({status:"failed",note:"None of these files had text Claude could read. Drop PDFs, Word, Excel or text files with the property facts."});ombSet("");return "notext"}
     await ombFinish(id,texts,scans);
@@ -4298,15 +4395,17 @@ async function ombBuild(id){
     const fileTxt=a=>a.kind==="pdf"?`[Attached PDF "${a.name}"]\n${a.text||"(scanned, no text layer)"}`:`[Attached picture "${a.name}" (picture ${pics.indexOf(a)+1})]`;
     const qa=(b.questions||[]).map((q,i)=>({q:q.q,a:[answers[i]||"",...att.filter(a=>a.i===i).map(fileTxt)].filter(Boolean).join("\n")})).filter(x=>x.a);
     const extra2=[extra,...att.filter(a=>a.i<0).map(fileTxt)].filter(Boolean).join("\n\n");
-    let imgs=[];
-    if(pics.length){ombSet("Opening the pictures you added…"); const slots=await imageSlots(); for(const a of pics.slice(0,Math.max(0,slots))){try{const r=await fetch(a.url); if(r.ok) imgs.push(await r.blob())}catch(_){}}}
+    let imgs=[], picBlobs=[];
+    if(pics.length){ombSet("Opening the pictures you added…"); const slots=await imageSlots(); for(const a of pics){try{const r=await fetch(a.url); if(r.ok) picBlobs.push({blob:await r.blob(),a})}catch(_){}} imgs=picBlobs.slice(0,Math.max(0,slots)).map(x=>x.blob)}
     if(qa.length||extra2){ombSet("Claude is folding your answers in…"); const j=await ombMerge(d,qa,extra2,imgs); const c=ombClean(j); if(c.d.address||c.d.name) d=c.d;}
     const full=ombDerive(d);
-    /* Pictures pasted or dropped in the answers are property photos too: add them to the OM's photos
-       (keep the chosen cover first, skip ones already there, at most 14) and remember them on the record. */
+    /* Pictures pasted or dropped in the answers: Claude reads them as answers (above). Only the ones that are real
+       photos of the property join the OM's photos (cover kept first, no repeats, at most 14); screenshots of
+       financials, rent rolls or other documents never become photos. */
     let photos=(b.photos||[]).slice();
     const have=new Set(photos.map(p=>p.id));
-    const addPics=pics.filter(a=>a.id&&!have.has(a.id)&&!(b.droppedPhotos||[]).includes(a.id)).map(a=>({url:a.url,id:a.id,from:a.name||"added picture"}));
+    const fresh=picBlobs.filter(x=>x.a.id&&!have.has(x.a.id)&&!(b.droppedPhotos||[]).includes(x.a.id));
+    const addPics=fresh.length?(await ombScreen(fresh)).keep.map(x=>({url:x.a.url,id:x.a.id,from:x.a.name||"added picture"})):[];
     if(addPics.length){photos=[...photos,...addPics].slice(0,14); b.photos=photos; try{await db.doc("ombuild/"+id).update({photos})}catch(_){}}
     const blob=await ombPdf(full,photos,t=>ombSet(t));
     /* second edition for phones and tablets: portrait pages, big type */
